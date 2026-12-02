@@ -27,6 +27,7 @@ jobs:
       - run: pnpm --filter @stocklab/web test:trial
       - run: pnpm --filter @stocklab/web test:orders
       - run: pnpm --filter @stocklab/web test:task-context
+      - run: pnpm --filter @stocklab/web test:navigation
       - run: pnpm --filter @stocklab/web build
 
   api:

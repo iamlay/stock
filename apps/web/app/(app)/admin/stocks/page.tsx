@@ -91,24 +91,11 @@ export default function AdminStocksPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-serif text-3xl text-ink">个股管理</h1>
-          <p className="mt-1 text-sm text-muted">
-            启用/停用个股，手动同步分红与行情。
-          </p>
-        </div>
-        <div className="flex gap-2 text-xs">
-          <Link href="/admin/orders" className="text-jade-deep hover:underline">
-            订单
-          </Link>
-          <Link href="/admin/redeem-codes" className="text-jade-deep hover:underline">
-            兑换码
-          </Link>
-          <Link href="/admin/users" className="text-jade-deep hover:underline">
-            用户
-          </Link>
-        </div>
+      <div>
+        <h1 className="font-serif text-3xl text-ink">个股管理</h1>
+        <p className="mt-1 text-sm text-muted">
+          启用/停用个股，手动同步分红与行情。
+        </p>
       </div>
 
       <form

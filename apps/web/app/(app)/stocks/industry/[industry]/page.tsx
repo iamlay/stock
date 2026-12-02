@@ -3,7 +3,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { StockCard, SustainBadge } from "@/components/stock-card";
-import { StockSectionTabs } from "@/components/stock-section-tabs";
 import { fetchStocks } from "@/lib/stocks";
 import { fmtPct, trendClass } from "@/lib/format";
 
@@ -116,8 +115,6 @@ export default async function StockIndustryPage({
           共 {data.total.toLocaleString("zh-CN")} 只 · 按 TTM 股息率排序
         </p>
       </div>
-
-      <StockSectionTabs active="industry" />
 
       <div className="card overflow-hidden">
         {data.items.length === 0 ? (

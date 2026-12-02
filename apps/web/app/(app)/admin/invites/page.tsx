@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -224,18 +223,6 @@ export default function AdminInvitesPage() {
           >
             导出 CSV
           </button>
-          <Link
-            href="/admin/users"
-            className="rounded-sm border border-line bg-surface px-3 py-1.5 text-xs text-jade-deep hover:border-jade"
-          >
-            用户管理
-          </Link>
-          <Link
-            href="/admin/redeem-codes"
-            className="rounded-sm border border-line bg-surface px-3 py-1.5 text-xs text-jade-deep hover:border-jade"
-          >
-            兑换码管理
-          </Link>
         </div>
       </div>
 

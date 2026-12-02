@@ -1,0 +1,373 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "StockLab：在线分析与数据更新架构",
+    "locale": "zh-CN",
+    "output": ".archify/architecture-stock-20261027-114625/stock.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "git@github.com:iamlay/stock.git",
+      "revision": "0cb6f66123442e03c477ce45b1ca03326357f174",
+      "link_mode": "local-only"
+    }
+  },
+  "components": [
+    {
+      "id": "reader",
+      "type": "external",
+      "label": "用户浏览器",
+      "sublabel": "行情 · 自选 · 回测 · 会员",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        200,
+        76
+      ],
+      "sources": [
+        {
+          "path": "docs/DEPLOYMENT.md",
+          "line": 5,
+          "end_line": 16
+        },
+        {
+          "path": "apps/web/lib/auth.ts",
+          "line": 214,
+          "end_line": 225
+        }
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Next.js 前端",
+      "sublabel": "React 19 · 服务端与客户端",
+      "pos": [
+        350,
+        40
+      ],
+      "size": [
+        200,
+        76
+      ],
+      "sources": [
+        {
+          "path": "apps/web/package.json",
+          "line": 19,
+          "end_line": 25
+        },
+        {
+          "path": "apps/web/lib/api.ts",
+          "line": 175,
+          "end_line": 185
+        },
+        {
+          "path": "apps/web/lib/auth.ts",
+          "line": 244,
+          "end_line": 251
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "FastAPI 业务接口",
+      "sublabel": "行情 · 自选 · 通知 · 订单",
+      "pos": [
+        700,
+        40
+      ],
+      "size": [
+        200,
+        76
+      ],
+      "sources": [
+        {
+          "path": "apps/api/app/api/v1/router.py",
+          "line": 19,
+          "end_line": 34
+        },
+        {
+          "path": "apps/api/app/api/v1/stocks.py",
+          "line": 290,
+          "end_line": 330
+        },
+        {
+          "path": "apps/api/app/api/v1/backtests.py",
+          "line": 215,
+          "end_line": 253
+        }
+      ]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "PostgreSQL 数据库",
+      "sublabel": "行情 · 用户 · 回测 · 任务",
+      "pos": [
+        990,
+        40
+      ],
+      "size": [
+        200,
+        76
+      ],
+      "sources": [
+        {
+          "path": "infra/docker-compose.yml",
+          "line": 4,
+          "end_line": 18
+        },
+        {
+          "path": "apps/api/app/db/session.py",
+          "line": 8,
+          "end_line": 20
+        },
+        {
+          "path": "etl/pipeline.py",
+          "line": 584,
+          "end_line": 618
+        }
+      ]
+    },
+    {
+      "id": "access",
+      "type": "security",
+      "label": "身份与会员权限",
+      "sublabel": "JWT · 邮箱验证 · 额度",
+      "pos": [
+        350,
+        270
+      ],
+      "size": [
+        200,
+        76
+      ],
+      "sources": [
+        {
+          "path": "apps/api/app/security.py",
+          "line": 146,
+          "end_line": 167
+        },
+        {
+          "path": "apps/api/app/services/membership.py",
+          "line": 26,
+          "end_line": 70
+        },
+        {
+          "path": "apps/api/app/api/v1/backtests.py",
+          "line": 234,
+          "end_line": 242
+        }
+      ]
+    },
+    {
+      "id": "quant",
+      "type": "backend",
+      "label": "日频回测服务",
+      "sublabel": "策略 · 撮合 · 收益与风险",
+      "pos": [
+        700,
+        270
+      ],
+      "size": [
+        200,
+        76
+      ],
+      "sources": [
+        {
+          "path": "apps/api/app/services/backtest.py",
+          "line": 14,
+          "end_line": 62
+        },
+        {
+          "path": "apps/api/app/quant/engine.py",
+          "line": 176,
+          "end_line": 261
+        }
+      ]
+    },
+    {
+      "id": "etl",
+      "type": "backend",
+      "label": "ETL 数据管道",
+      "sublabel": "ETF · 个股 · 估值 · 质检",
+      "pos": [
+        990,
+        510
+      ],
+      "size": [
+        200,
+        76
+      ],
+      "sources": [
+        {
+          "path": "etl/pipeline.py",
+          "line": 554,
+          "end_line": 618
+        },
+        {
+          "path": "etl/stocks.py",
+          "line": 18,
+          "end_line": 31
+        },
+        {
+          "path": "etl/cli.py",
+          "line": 472,
+          "end_line": 485
+        }
+      ]
+    },
+    {
+      "id": "actions",
+      "type": "cloud",
+      "label": "GitHub Actions",
+      "sublabel": "定时更新 · 手动补数",
+      "pos": [
+        700,
+        510
+      ],
+      "size": [
+        200,
+        76
+      ],
+      "sources": [
+        {
+          "path": ".github/workflows/etl.yml",
+          "line": 3,
+          "end_line": 12
+        },
+        {
+          "path": ".github/workflows/etl.yml",
+          "line": 30,
+          "end_line": 61
+        }
+      ]
+    },
+    {
+      "id": "providers",
+      "type": "external",
+      "label": "外部金融数据源",
+      "sublabel": "东方财富 · 腾讯 · 新浪 · 蛋卷",
+      "pos": [
+        990,
+        730
+      ],
+      "size": [
+        200,
+        76
+      ],
+      "sources": [
+        {
+          "path": "etl/pipeline.py",
+          "line": 31,
+          "end_line": 35
+        },
+        {
+          "path": "etl/stocks.py",
+          "line": 18,
+          "end_line": 31
+        },
+        {
+          "path": "etl/sources/danjuan.py",
+          "line": 9,
+          "end_line": 10
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "browse",
+      "from": "reader",
+      "to": "web",
+      "label": "访问页面",
+      "variant": "emphasis"
+    },
+    {
+      "id": "http",
+      "from": "web",
+      "to": "api",
+      "label": "HTTP API",
+      "variant": "emphasis"
+    },
+    {
+      "id": "sql",
+      "from": "api",
+      "to": "db",
+      "label": "SQL 查询与写入",
+      "variant": "emphasis"
+    },
+    {
+      "id": "authorize",
+      "from": "api",
+      "to": "access",
+      "label": "按接口校验权限",
+      "variant": "security"
+    },
+    {
+      "id": "compute",
+      "from": "api",
+      "to": "quant",
+      "label": "额度内回测"
+    },
+    {
+      "id": "history",
+      "from": "quant",
+      "to": "db",
+      "label": "读取日线"
+    },
+    {
+      "id": "trigger",
+      "from": "actions",
+      "to": "etl",
+      "label": "运行命令",
+      "variant": "dashed"
+    },
+    {
+      "id": "persist",
+      "from": "etl",
+      "to": "db",
+      "label": "写入与质检"
+    },
+    {
+      "id": "fetch",
+      "from": "etl",
+      "to": "providers",
+      "label": "请求数据"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "在线访问与业务能力",
+      "items": [
+        "前端同时包含服务端取数与浏览器直连 API；图中合并为一个前端子系统。",
+        "API 注册行情、个股、自选、通知、方案、订单和管理接口；受保护能力由后端鉴权。",
+        "回测先检查每日额度，再读取数据库日线并执行策略；不是独立异步工作进程。"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "数据更新与故障分支",
+      "items": [
+        "工作日 18:30（北京时间）由 ETL 工作流刷新；个股还有独立补数与维护工作流。",
+        "ETF 日线优先东方财富，失败后回退腾讯；两者均失败则记录失败任务。",
+        "数据质检失败可标为 warning 并仍写入；质检记录与任务状态一同保存。",
+        "盘中刷新命令仅在交易时段执行，除非显式使用 --force。"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "范围与证据说明",
+      "items": [
+        "此图描述仓库已实现的系统关系，未验证线上服务的实时部署状态。",
+        "部署文档建议 Next.js 在 Vercel、FastAPI 与 PostgreSQL 在 Railway；本地另有 Docker Compose。",
+        "Redis 已配置在本地 Compose；本图未据此推断存在读穿缓存或 Celery 队列。",
+        "源码固定到 HEAD 0cb6f66；SSH 仓库来源采用本地源码引用。未跟踪的 .codegraph/ 不参与源码证据。"
+      ]
+    }
+  ]
+}

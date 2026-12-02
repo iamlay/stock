@@ -184,30 +184,14 @@ export default function AdminUserDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <Link href="/admin/users" className="text-xs text-muted hover:text-ink">
-            ← 返回用户列表
-          </Link>
-          <h1 className="mt-2 break-all font-serif text-3xl text-ink">
-            {user.email ?? user.phone ?? `用户 #${user.id}`}
-          </h1>
-          <p className="mt-1 text-sm text-muted">用户 #{user.id} 的订单、兑换码与回测记录</p>
-        </div>
-        <div className="flex gap-2">
-          <Link
-            href="/admin/orders"
-            className="rounded-sm border border-line bg-surface px-3 py-1.5 text-xs text-jade-deep hover:border-jade"
-          >
-            订单流水
-          </Link>
-          <Link
-            href="/admin/redeem-codes"
-            className="rounded-sm border border-line bg-surface px-3 py-1.5 text-xs text-jade-deep hover:border-jade"
-          >
-            兑换码管理
-          </Link>
-        </div>
+      <div>
+        <Link href="/admin/users" className="text-xs text-muted hover:text-ink">
+          ← 返回用户列表
+        </Link>
+        <h1 className="mt-2 break-all font-serif text-3xl text-ink">
+          {user.email ?? user.phone ?? `用户 #${user.id}`}
+        </h1>
+        <p className="mt-1 text-sm text-muted">用户 #{user.id} 的订单、兑换码与回测记录</p>
       </div>
 
       <section className="grid gap-3 sm:grid-cols-4">

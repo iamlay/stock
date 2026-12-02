@@ -197,24 +197,6 @@ export default function AdminRedeemCodesPage() {
           >
             导出 CSV
           </button>
-          <Link
-            href="/admin/orders"
-            className="rounded-sm border border-line bg-surface px-3 py-1.5 text-xs text-jade-deep hover:border-jade"
-          >
-            订单流水
-          </Link>
-          <Link
-            href="/admin/users"
-            className="rounded-sm border border-line bg-surface px-3 py-1.5 text-xs text-jade-deep hover:border-jade"
-          >
-            用户管理
-          </Link>
-          <Link
-            href="/account"
-            className="rounded-sm border border-line bg-surface px-3 py-1.5 text-xs text-ink-soft hover:border-ink"
-          >
-            个人中心
-          </Link>
         </div>
       </div>
 

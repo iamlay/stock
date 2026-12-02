@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { StockSearchBox } from "@/components/stock-search-box";
-import { StockSectionTabs } from "@/components/stock-section-tabs";
 import { MemberGate } from "@/components/member-gate";
 import { getServerToken } from "@/lib/server-auth";
 import { fetchStockBollinger, type StockBand, type StockBollinger } from "@/lib/stocks";
@@ -146,8 +145,6 @@ export default async function StockBollingerPage({
           </div>
         </div>
       </div>
-
-      <StockSectionTabs active="bollinger" />
 
       <form
         method="get"

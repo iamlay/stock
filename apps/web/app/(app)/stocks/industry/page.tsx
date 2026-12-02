@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { StockSectionTabs } from "@/components/stock-section-tabs";
 import { fetchIndustries } from "@/lib/api";
 
 export const metadata: Metadata = {
@@ -28,8 +27,6 @@ export default async function StockIndustryIndexPage() {
           按行业浏览 A 股 · 行业涨跌为个股等权 · 数据来自申万一级分类
         </p>
       </div>
-
-      <StockSectionTabs active="industry" />
 
       {sorted.length === 0 ? (
         <div className="card p-8 text-center text-sm text-muted">

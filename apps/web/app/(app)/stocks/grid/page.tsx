@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { StockSearchBox } from "@/components/stock-search-box";
-import { StockSectionTabs } from "@/components/stock-section-tabs";
 import { MemberGate } from "@/components/member-gate";
 import { getServerToken } from "@/lib/server-auth";
 import { GRID_YIELDS } from "@/lib/grid";
@@ -119,8 +118,6 @@ export default async function StockGridPage({
           </div>
         </div>
       </div>
-
-      <StockSectionTabs active="grid" />
 
       <form
         method="get"

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/leichuanying/Desktop/文件归纳/个人项目/stock/.archify/architecture-stock-20261027-114625/candidate.json",
+    "sha256": "b3bc4b94eaf48b79f19a325660e01f021b2f1425b411ebec211dd67d4076d520",
+    "bytes": 8356
+  },
+  "artifact": {
+    "path": "/Users/leichuanying/Desktop/文件归纳/个人项目/stock/.archify/architecture-stock-20261027-114625/stock.html",
+    "sha256": "01f55d34bc475691e69d6d611c0f7a8a677f3626a3d4057677683378bbb11248",
+    "bytes": 848354
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/leichuanying/Desktop/文件归纳/个人项目/stock/.archify/architecture-stock-20261027-114625/stock.finalize.json",
+    "summaryReceipt": "/Users/leichuanying/Desktop/文件归纳/个人项目/stock/.archify/architecture-stock-20261027-114625/stock.finalize-summary.json",
+    "browserCheckReceipt": "/Users/leichuanying/Desktop/文件归纳/个人项目/stock/.archify/architecture-stock-20261027-114625/stock.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.2.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-10-27T03:46:32.000Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 8538,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

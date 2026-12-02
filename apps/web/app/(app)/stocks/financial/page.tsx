@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { StockSearchBox } from "@/components/stock-search-box";
-import { StockSectionTabs } from "@/components/stock-section-tabs";
 import { MemberGate } from "@/components/member-gate";
 import { getServerToken } from "@/lib/server-auth";
 import {
@@ -160,8 +159,6 @@ export default async function StockFinancialPage({
           </div>
         </div>
       </div>
-
-      <StockSectionTabs active="financial" />
 
       <form
         method="get"

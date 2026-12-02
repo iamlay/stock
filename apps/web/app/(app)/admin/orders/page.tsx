@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -141,31 +140,9 @@ export default function AdminOrdersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-serif text-3xl text-ink">订单流水</h1>
-          <p className="mt-1 text-sm text-muted">第三方平台订单登记、发码与退款</p>
-        </div>
-        <div className="flex gap-2">
-          <Link
-            href="/admin/redeem-codes"
-            className="rounded-sm border border-line bg-surface px-3 py-1.5 text-xs text-jade-deep hover:border-jade"
-          >
-            兑换码管理
-          </Link>
-          <Link
-            href="/admin/users"
-            className="rounded-sm border border-line bg-surface px-3 py-1.5 text-xs text-jade-deep hover:border-jade"
-          >
-            用户管理
-          </Link>
-          <Link
-            href="/account"
-            className="rounded-sm border border-line bg-surface px-3 py-1.5 text-xs text-ink-soft hover:border-ink"
-          >
-            个人中心
-          </Link>
-        </div>
+      <div>
+        <h1 className="font-serif text-3xl text-ink">订单流水</h1>
+        <p className="mt-1 text-sm text-muted">第三方平台订单登记、发码与退款</p>
       </div>
 
       <section className="grid gap-3 sm:grid-cols-3">

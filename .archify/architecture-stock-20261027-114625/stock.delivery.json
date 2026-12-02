@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "bc9ef6d6-0649-4161-b6f5-59d48baf11c8",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/leichuanying/Desktop/文件归纳/个人项目/stock/.archify/architecture-stock-20261027-114625/candidate.json",
+  "output": "/Users/leichuanying/Desktop/文件归纳/个人项目/stock/.archify/architecture-stock-20261027-114625/stock.html",
+  "specification": {
+    "sha256": "b3bc4b94eaf48b79f19a325660e01f021b2f1425b411ebec211dd67d4076d520",
+    "bytes": 8356
+  },
+  "artifact": {
+    "sha256": "01f55d34bc475691e69d6d611c0f7a8a677f3626a3d4057677683378bbb11248",
+    "bytes": 848354
+  }
+}
