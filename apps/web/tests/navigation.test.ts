@@ -17,11 +17,13 @@ test("primary navigation stays focused on five core domains", () => {
   );
 });
 
-test("workspace primary nav highlights across watchlist, portfolio and notifications", () => {
+test("workspace primary nav highlights across watchlist, portfolio, income and notifications", () => {
   const workspace = PRIMARY_NAV.find((item) => item.key === "workspace")!;
   assert.equal(isPrimaryNavActive(workspace, "/watchlist"), true);
   assert.equal(isPrimaryNavActive(workspace, "/portfolio"), true);
   assert.equal(isPrimaryNavActive(workspace, "/portfolio/601088"), true);
+  assert.equal(isPrimaryNavActive(workspace, "/income"), true);
+  assert.equal(isPrimaryNavActive(workspace, "/portfolio/income"), true);
   assert.equal(isPrimaryNavActive(workspace, "/notifications"), true);
   assert.equal(isPrimaryNavActive(workspace, "/stocks"), false);
 });
@@ -44,8 +46,12 @@ test("sidebar hides automatically on data-dense detail routes", () => {
 
   assert.equal(shouldHideSidebar("workspace", "/watchlist"), false);
   assert.equal(shouldHideSidebar("workspace", "/portfolio"), false);
+  assert.equal(shouldHideSidebar("workspace", "/income"), false);
+  assert.equal(shouldHideSidebar("workspace", "/portfolio/income"), false);
   assert.equal(shouldHideSidebar("workspace", "/notifications"), false);
   assert.equal(shouldHideSidebar("workspace", "/portfolio/601088"), true);
+  assert.equal(shouldHideSidebar("workspace", "/portfolio/601088/dividends"), true);
+  assert.equal(shouldHideSidebar("workspace", "/portfolio/601088/transactions"), true);
 
   assert.equal(shouldHideSidebar("admin", "/admin/users"), false);
   assert.equal(shouldHideSidebar("admin", "/admin/users/42"), false);
@@ -61,4 +67,12 @@ test("sidebar item matching distinguishes exact root pages from prefix sub-secti
   assert.equal(isSidebarItemActive(dividend, "/stocks/grid"), false);
   assert.equal(isSidebarItemActive(industry, "/stocks/industry"), true);
   assert.equal(isSidebarItemActive(industry, "/stocks/industry/煤炭"), true);
+
+  const workspaceItems = SIDEBAR_CONFIGS.workspace.groups.flatMap((g) => g.items);
+  const portfolio = workspaceItems.find((i) => i.href === "/portfolio")!;
+  const income = workspaceItems.find((i) => i.href === "/income")!;
+  assert.equal(isSidebarItemActive(portfolio, "/portfolio"), true);
+  assert.equal(isSidebarItemActive(portfolio, "/portfolio/income"), false);
+  assert.equal(isSidebarItemActive(income, "/income"), true);
+  assert.equal(isSidebarItemActive(income, "/portfolio/income"), true);
 });

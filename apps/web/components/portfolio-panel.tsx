@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { PortfolioLedger } from "@/components/portfolio-ledger";
 import { flushSync } from "react-dom";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -19,7 +21,7 @@ function analyticsPresent(): boolean {
   ));
 }
 
-export function PortfolioPanel({ selectedCode }: { selectedCode?: string } = {}) {
+export function PortfolioPanel({ selectedCode, initialView }: { selectedCode?: string; initialView?: "detail" | "transactions" } = {}) {
   const portfolioPath = selectedCode ? `/portfolio/${selectedCode}` : "/portfolio";
   const [policy, setPolicy] = useState<PortfolioPolicy | null>(null);
   const [list, setList] = useState<PortfolioList | null>(null);
@@ -171,7 +173,10 @@ export function PortfolioPanel({ selectedCode }: { selectedCode?: string } = {})
       <div>
         <h1 className="font-serif text-3xl">我的持仓</h1>
         <p className="mt-2 text-sm leading-6 text-muted">管理持仓，查看每年的分红参考。</p>
-      </div>{!loading ? <button type="button" className={button} disabled={busy} onClick={() => { if (confirmDraftExit()) void load(); }}>刷新</button> : null}
+      </div>{!loading ? <div className="flex gap-2">
+        <Link href="/portfolio/income" className={button}>收息账本</Link>
+        <button type="button" className={button} disabled={busy} onClick={() => { if (confirmDraftExit()) void load(); }}>刷新</button>
+      </div> : null}
     </header> : null}
     {loading ? <p role="status" className="py-8 text-sm text-muted">正在读取私人账本…</p> : null}
     {error ? <p role="alert" className="rounded-sm border border-loss/30 p-3 text-sm text-loss">{error}</p> : null}
@@ -198,7 +203,7 @@ export function PortfolioPanel({ selectedCode }: { selectedCode?: string } = {})
         </form>
       </> : null}
     </section> : null}
-    {!loading && account ? <PortfolioLedger key={`${account.id}:${account.version}`} account={account} selectedCode={selectedCode} policy={policy} refresh={(message) => { if (message) setMessage(message); void load(); }} authFailure={fail} /> : null}
+    {!loading && account ? <PortfolioLedger key={`${account.id}:${account.version}`} account={account} selectedCode={selectedCode} initialView={initialView} policy={policy} refresh={(message) => { if (message) setMessage(message); void load(); }} authFailure={fail} /> : null}
     {!selectedCode && !loading && account ? <details className="card space-y-5 p-5 sm:p-6"><summary className="cursor-pointer text-sm">账本设置 · 名称、导出、归档与删除</summary>
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="break-all font-medium">{account.name}</h2>
         <span className="text-xs text-muted">{account.is_archived ? "已归档" : "使用中"} · 人民币</span></div>

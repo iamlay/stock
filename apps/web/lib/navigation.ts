@@ -42,7 +42,7 @@ export const PRIMARY_NAV: readonly PrimaryNavItem[] = [
     href: "/watchlist",
     label: "我的资产",
     short: "资产",
-    matchPrefixes: ["/watchlist", "/portfolio", "/notifications"],
+    matchPrefixes: ["/watchlist", "/portfolio", "/income", "/notifications"],
   },
 ] as const;
 
@@ -54,6 +54,7 @@ export type SidebarItem = {
   short?: string;
   badge?: string;
   matchMode?: "exact" | "prefix";
+  matchPrefixes?: readonly string[];
 };
 
 export type SidebarGroup = {
@@ -118,13 +119,20 @@ export const SIDEBAR_CONFIGS: Record<SidebarSectionKey, SidebarConfig> = {
   },
   workspace: {
     title: "我的资产",
-    description: "自选、私密持仓与监控提醒",
+    description: "自选、私密持仓、收息账本与提醒",
     groups: [
       {
         title: "个人工作区",
         items: [
           { href: "/watchlist", label: "我的自选", short: "自选", matchMode: "prefix" },
-          { href: "/portfolio", label: "私密持仓", short: "持仓", matchMode: "prefix" },
+          { href: "/portfolio", label: "私密持仓", short: "持仓", matchMode: "exact" },
+          {
+            href: "/income",
+            label: "收息账本",
+            short: "收息",
+            matchMode: "prefix",
+            matchPrefixes: ["/income", "/portfolio/income"],
+          },
           { href: "/notifications", label: "监控与提醒", short: "提醒", matchMode: "prefix" },
         ],
       },
@@ -175,6 +183,9 @@ export function isPrimaryNavActive(item: PrimaryNavItem, pathname: string): bool
 export function isSidebarItemActive(item: SidebarItem, pathname: string): boolean {
   const normalized = normalizePathname(pathname);
   const target = normalizePathname(item.href);
+  if (item.matchPrefixes && item.matchPrefixes.length > 0) {
+    return item.matchPrefixes.some((prefix) => matchesPrefix(normalized, prefix));
+  }
   if (item.matchMode === "exact") {
     return normalized === target;
   }
@@ -206,6 +217,8 @@ export function shouldHideSidebar(section: SidebarSectionKey, pathname: string):
       return !(
         normalized === "/watchlist" ||
         normalized === "/portfolio" ||
+        normalized === "/income" ||
+        normalized === "/portfolio/income" ||
         normalized === "/notifications"
       );
     case "admin":

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -242,7 +242,7 @@ class CreateEntry(BaseModel):
     expected_version: Annotated[int, Field(strict=True, ge=1)]
     request_id: UUID
     code: Annotated[str, Field(pattern=r"^[0-9]{6}$")]
-    kind: Literal["opening", "buy", "sell", "adjustment", "reversal"]
+    kind: Literal["opening", "buy", "sell", "adjustment", "reversal", "bonus", "reinvest"]
     event_date: date
     day_order: Annotated[int, Field(strict=True, ge=1, le=1000000)]
     quantity: Annotated[str, Field(max_length=19)]
@@ -300,6 +300,172 @@ def entry(account_id: str, body: CreateEntry, session: SessionDep, user: UserDep
     )
 
 
+class ReceiptInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: Annotated[int, Field(strict=True, ge=1)]
+    request_id: UUID
+    entitlement_id: Annotated[str | None, Field(max_length=36)] = None
+    code: Annotated[str, Field(pattern=r"^[0-9]{6}$")]
+    quantity: Annotated[str | None, Field(max_length=19)] = None
+    cash_per_share: Annotated[str | None, Field(max_length=19)] = None
+    received_date: date
+    net_amount: Annotated[str, Field(max_length=20)]
+    gross_amount: Annotated[str | None, Field(max_length=20)] = None
+    tax_amount: Annotated[str | None, Field(max_length=20)] = None
+    note: Annotated[str, Field(max_length=500)] = ""
+
+    @field_validator("received_date", mode="before")
+    @classmethod
+    def calendar_date_only(cls, value):
+        return CreateEntry.calendar_date_only(value)
+
+
+class ReverseReceipt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: Annotated[int, Field(strict=True, ge=1)]
+
+
+class ReceiptUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: Annotated[int, Field(strict=True, ge=1)]
+    received_date: date
+    net_amount: Annotated[str, Field(max_length=20)]
+    gross_amount: Annotated[str | None, Field(max_length=20)] = None
+    tax_amount: Annotated[str | None, Field(max_length=20)] = None
+    quantity: Annotated[str | None, Field(max_length=19)] = None
+    cash_per_share: Annotated[str | None, Field(max_length=19)] = None
+    note: Annotated[str, Field(max_length=500)] = ""
+
+    @field_validator("received_date", mode="before")
+    @classmethod
+    def calendar_date_only(cls, value):
+        return CreateEntry.calendar_date_only(value)
+
+
+@router.get("/accounts/{account_id}/income", summary="本人应收与实收汇总")
+def income(account_id: str, session: SessionDep, user: UserDep):
+    from app.services.portfolio_income import income_snapshot
+
+    return income_snapshot(session, user.id, account_id)
+
+
+@router.get("/accounts/{account_id}/income/home", summary="收息首页与分红日历")
+def income_home(
+    account_id: str,
+    session: SessionDep,
+    user: UserDep,
+    year: int | None = None,
+):
+    from app.services.portfolio_income import income_home as home
+
+    target = year or datetime.now(UTC).year
+    return home(session, user.id, account_id, target)
+
+
+@router.post("/accounts/{account_id}/income/refresh", summary="按已核对事件重算应收")
+def income_refresh(account_id: str, session: SessionDep, user: UserDep):
+    from app.services.portfolio_income import sync_entitlements
+
+    write_limit(session, user.id)
+    result = commit_mutation(
+        session, lambda: sync_entitlements(session, user.id, account_id)
+    )
+    return result
+
+
+@router.post("/accounts/{account_id}/receipts", status_code=201, summary="登记实际到账")
+def add_receipt(
+    account_id: str, body: ReceiptInput, session: SessionDep, user: UserDep
+):
+    from app.services.portfolio_income import create_receipt
+
+    write_limit(session, user.id)
+    return commit_mutation(
+        session,
+        lambda: create_receipt(
+            session,
+            user.id,
+            account_id,
+            expected_version=body.expected_version,
+            request_id=str(body.request_id),
+            entitlement_id=body.entitlement_id,
+            code=body.code,
+            received_date=body.received_date,
+            net_amount=body.net_amount,
+            gross_amount=body.gross_amount,
+            tax_amount=body.tax_amount,
+            note=body.note,
+            quantity=body.quantity,
+            cash_per_share=body.cash_per_share,
+        ),
+    )
+
+
+@router.patch(
+    "/accounts/{account_id}/receipts/{receipt_id}",
+    summary="修改实际到账记录",
+)
+def edit_receipt(
+    account_id: str,
+    receipt_id: str,
+    body: ReceiptUpdate,
+    session: SessionDep,
+    user: UserDep,
+):
+    from app.services.portfolio_income import update_receipt
+
+    write_limit(session, user.id)
+    return commit_mutation(
+        session,
+        lambda: update_receipt(
+            session,
+            user.id,
+            account_id,
+            receipt_id,
+            expected_version=body.expected_version,
+            received_date=body.received_date,
+            net_amount=body.net_amount,
+            gross_amount=body.gross_amount,
+            tax_amount=body.tax_amount,
+            note=body.note,
+            quantity=body.quantity,
+            cash_per_share=body.cash_per_share,
+        ),
+    )
+
+
+@router.post(
+    "/accounts/{account_id}/receipts/{receipt_id}/reverse",
+    summary="撤销实际到账记录，保留审计链",
+)
+def reverse_receipt(
+    account_id: str,
+    receipt_id: str,
+    body: ReverseReceipt,
+    session: SessionDep,
+    user: UserDep,
+):
+    from app.services.portfolio_income import reverse_receipt as reverse
+
+    write_limit(session, user.id)
+    return commit_mutation(
+        session,
+        lambda: reverse(
+            session,
+            user.id,
+            account_id,
+            receipt_id,
+            expected_version=body.expected_version,
+        ),
+    )
+
+
+class DeleteHolding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: Annotated[int, Field(strict=True, ge=1)]
+    confirmation: Literal["DELETE"]
+
+
 class PositionPreferences(BaseModel):
     model_config = ConfigDict(extra="forbid")
     basis: Literal["weighted", "net", "dividend", "unknown"] = "weighted"
@@ -314,7 +480,16 @@ class PositionInput(BaseModel):
     request_id: UUID
     code: Annotated[str, Field(pattern=r"^[0-9]{6}$")]
     kind: Literal[
-        "snapshot", "buy", "sell", "opening", "adjustment", "reversal", "preference", "rebase"
+        "snapshot",
+        "buy",
+        "sell",
+        "opening",
+        "adjustment",
+        "reversal",
+        "preference",
+        "rebase",
+        "bonus",
+        "reinvest",
     ]
     event_date: date
     quantity: Annotated[str, Field(max_length=19)] = "0"
@@ -369,6 +544,32 @@ def position_list(account_id: str, session: SessionDep, user: UserDep):
     from app.services.portfolio_positions import holdings
 
     return holdings(session, user.id, account_id)
+
+
+@router.delete(
+    "/accounts/{account_id}/holdings/{code}",
+    summary="删除单只股票持仓、交易与关联分红记录",
+)
+def delete_holding(
+    account_id: str,
+    code: str,
+    body: DeleteHolding,
+    session: SessionDep,
+    user: UserDep,
+):
+    from app.services.portfolio_ledger import delete_holding as remove
+
+    write_limit(session, user.id)
+    return commit_mutation(
+        session,
+        lambda: remove(
+            session,
+            user.id,
+            account_id,
+            code,
+            expected_version=body.expected_version,
+        ),
+    )
 
 
 @router.post("/accounts/{account_id}/position-preview", summary="只试算，不保存持仓")

@@ -395,6 +395,12 @@ export default function AccountPage() {
                   私密持仓 →
                 </Link>
                 <Link
+                  href="/income"
+                  className="rounded-sm border border-line bg-surface px-3 py-1.5 text-xs text-ink-soft hover:border-jade hover:text-jade-deep"
+                >
+                  收息账本 →
+                </Link>
+                <Link
                   href="/notifications"
                   className="rounded-sm border border-line bg-surface px-3 py-1.5 text-xs text-ink-soft hover:border-jade hover:text-jade-deep"
                 >
