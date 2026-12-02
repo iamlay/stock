@@ -1,0 +1,106 @@
+.github/workflows/stock-alerts.yml
+  h_523b24c2ba7179 4-6,37
+README.md
+  h_523b24c2ba7179 47,51
+apps/api/alembic/versions/b2d5e7f1a034_portfolio_income.py
+  h_523b24c2ba7179 1-108
+apps/api/alembic/versions/c9e4a1d7f250_bonus_reinvest.py
+  h_523b24c2ba7179 1-42
+apps/api/alembic/versions/d1a6b9e3f472_dividend_receipt_quantity.py
+  h_523b24c2ba7179 1-32
+apps/api/alembic/versions/e2b7c4a9d183_dividend_receipt_source.py
+  h_523b24c2ba7179 1-32
+apps/api/app/api/v1/portfolio.py
+  h_523b24c2ba7179 4,245,303-468,483-492,549-574
+apps/api/app/cli.py
+  h_523b24c2ba7179 14,137-146,177-182
+apps/api/app/db/models.py
+  h_523b24c2ba7179 728,776-858
+apps/api/app/services/portfolio_income.py
+  h_523b24c2ba7179 1-989
+apps/api/app/services/portfolio_ledger.py
+  h_523b24c2ba7179 17-18,173-174,360-423
+apps/api/app/services/portfolio_positions.py
+  h_523b24c2ba7179 184-185,440-442,491-502,562
+apps/api/tests/test_dividend_events.py
+  h_523b24c2ba7179 374
+apps/api/tests/test_dividend_events_postgres.py
+  h_523b24c2ba7179 227-232,234,238
+apps/api/tests/test_dividend_probe.py
+  h_523b24c2ba7179 188-189,195
+apps/api/tests/test_portfolio_income.py
+  h_523b24c2ba7179 1-241
+apps/api/tests/test_portfolio_positions.py
+  h_523b24c2ba7179 46-116
+apps/api/tests/test_portfolio_postgres.py
+  h_523b24c2ba7179 141-146,148,154
+apps/web/app/(app)/(workspace)/income/page.tsx
+  h_523b24c2ba7179 1-14
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/[receiptId]/edit/page.tsx
+  h_523b24c2ba7179 1-21
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/add/page.tsx
+  h_523b24c2ba7179 1-21
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/archive/page.tsx
+  h_523b24c2ba7179 1-263
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/page.tsx
+  h_523b24c2ba7179 1-21
+apps/web/app/(app)/(workspace)/portfolio/[code]/transactions/page.tsx
+  h_523b24c2ba7179 1-21
+apps/web/app/(app)/(workspace)/portfolio/income/page.tsx
+  h_523b24c2ba7179 1-14
+apps/web/app/(app)/account/page.tsx
+  h_523b24c2ba7179 397-402
+apps/web/components/analytics-boundary.tsx
+  h_523b24c2ba7179 8-13
+apps/web/components/dividend-archive-timeline.tsx
+  h_523b24c2ba7179 1-80
+apps/web/components/income-home.tsx
+  h_523b24c2ba7179 1-426
+apps/web/components/portfolio-dividend-add.tsx
+  h_523b24c2ba7179 1-304
+apps/web/components/portfolio-dividend-records.tsx
+  h_523b24c2ba7179 1-194
+apps/web/components/portfolio-income.tsx
+  h_523b24c2ba7179 1-442
+apps/web/components/portfolio-ledger.tsx
+  h_523b24c2ba7179 4,6,36,43,62,168-197,223,242-286,321-322
+apps/web/components/portfolio-panel.tsx
+  h_523b24c2ba7179 3-4,24,176-179,206
+apps/web/components/portfolio-position-detail.tsx
+  h_523b24c2ba7179 3-5,21-29,37-38,44-45,47-58,67-86,106-108,238-240,243-245,251-259,261-289,293-333,335,341,343,349-350,355,360-373,376,381
+apps/web/components/portfolio-position-evidence.tsx
+  h_523b24c2ba7179 23
+apps/web/components/portfolio-position-form.tsx
+  h_523b24c2ba7179 37,48,146,149-151,181,206-210,297-303,320-338,401-409,428-432,491-498,500-506,509-510,512-513,515-520,523-539,560-568,574,577-583
+apps/web/components/portfolio-transactions.tsx
+  h_523b24c2ba7179 1-158
+apps/web/lib/navigation.ts
+  h_523b24c2ba7179 45,57,122,128-135,186-188,220-221
+apps/web/lib/portfolio-positions.ts
+  h_523b24c2ba7179 10-12,28-29
+apps/web/tests/navigation.test.ts
+  h_523b24c2ba7179 20,25-26,49-50,53-54,70-77
+docs/DEVELOPMENT_PLAN.md
+  h_523b24c2ba7179 16,1344-1345,1347,1376-1381,1613,1626
+docs/OPERATIONS.md
+  h_523b24c2ba7179 184,255
+docs/V2_52_53_DELIVERY.md
+  h_523b24c2ba7179 1-107
+docs/V2_55A_TRANSACTIONS_DELIVERY.md
+  h_523b24c2ba7179 1-221
+docs/V2_55_DELIVERY.md
+  h_523b24c2ba7179 1-93
+etl/dividend_probe.py
+  h_523b24c2ba7179 267
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c1ceab7285a6222f9fae1197873d7b6b2a1e66b3",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
