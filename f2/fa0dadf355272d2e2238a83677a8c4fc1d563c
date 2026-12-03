@@ -1,0 +1,48 @@
+apps/api/alembic/versions/a1b2c3d4e5f6_mobile_foundation.py
+  h_523b24c2ba7179 1-87
+apps/api/app/api/v1/auth.py
+  h_523b24c2ba7179 5,10,15-31,33,38,40,42,82-83,102-103,120-121,126-150,219-249,253-258,333-339,343,478-483,486-597,717-725,757-812
+apps/api/app/api/v1/billing.py
+  h_523b24c2ba7179 20-25,27,61-84,268-389
+apps/api/app/api/v1/mobile.py
+  h_523b24c2ba7179 1-122
+apps/api/app/api/v1/plans.py
+  h_523b24c2ba7179 18-19,46-47
+apps/api/app/api/v1/router.py
+  h_523b24c2ba7179 12,42
+apps/api/app/db/models.py
+  h_523b24c2ba7179 859-902
+apps/api/app/security.py
+  h_523b24c2ba7179 112-131
+apps/api/app/services/alerts.py
+  h_523b24c2ba7179 19,45,52,321-338,345
+apps/api/app/services/apns.py
+  h_523b24c2ba7179 1-163
+apps/api/app/services/apple_iap.py
+  h_523b24c2ba7179 1-170
+apps/api/app/settings.py
+  h_523b24c2ba7179 28-40,87-95
+apps/api/tests/test_apns.py
+  h_523b24c2ba7179 1-120
+apps/api/tests/test_apple_iap.py
+  h_523b24c2ba7179 1-228
+apps/api/tests/test_mobile_foundation.py
+  h_523b24c2ba7179 1-349
+apps/web/public/.well-known/apple-app-site-association
+  h_523b24c2ba7179 1-20
+docs/openapi-v1.json
+  h_523b24c2ba7179 1-13404
+scripts/export_openapi.py
+  h_523b24c2ba7179 1-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f2fa0dadf355272d2e2238a83677a8c4fc1d563c",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
