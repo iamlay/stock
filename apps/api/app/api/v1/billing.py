@@ -17,7 +17,14 @@ from app.api.v1.plans import LEGACY_PLANS, PLANS
 from app.db import get_session
 from app.db.models import PaymentOrder, User
 from app.security import get_current_user
+from app.services.apple_iap import (
+    AppleIAPError,
+    decode_apple_jws,
+    parse_transaction_jws,
+    revoke_apple_order,
+)
 from app.services.membership import activate_membership
+from app.services.rate_limit import check_rate_limit, rate_limit_key
 from app.services.return_paths import safe_return_path
 from app.settings import settings
 
@@ -49,6 +56,30 @@ class OrderStatusOut(BaseModel):
     paid_at: str | None
     delivered_at: str | None
     plan_expires_at: str | None
+
+
+class AppleVerifyIn(BaseModel):
+    signed_transaction: str = Field(min_length=20, max_length=16384)
+
+
+class AppleVerifyOut(BaseModel):
+    verified: bool
+    duplicate: bool = False
+    order_no: str
+    transaction_id: str
+    product: str
+    duration_days: int
+    plan_expires_at: str | None
+
+
+class AppleNotificationIn(BaseModel):
+    signedPayload: str = Field(min_length=20, max_length=32768)
+
+
+class AppleNotificationOut(BaseModel):
+    received: bool
+    notification_type: str
+    handled: bool
 
 
 def _order_no() -> str:
@@ -233,4 +264,126 @@ def order_status(
         plan_expires_at=(
             user.plan_expires_at.isoformat() if user.plan_expires_at else None
         ),
+    )
+
+
+@router.post(
+    "/apple/verify",
+    response_model=AppleVerifyOut,
+    summary="校验 Apple StoreKit 2 购买交易",
+)
+def verify_apple_purchase(
+    body: AppleVerifyIn,
+    session: Annotated[Session, Depends(get_session)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> AppleVerifyOut:
+    check_rate_limit(
+        session,
+        key=rate_limit_key("apple_verify_user", str(user.id)),
+        limit=20,
+        window_seconds=300,
+        message="购买验证过于频繁，请稍后再试",
+    )
+    try:
+        claims = parse_transaction_jws(body.signed_transaction)
+    except AppleIAPError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if claims.revocation_date_ms is not None:
+        raise HTTPException(status_code=400, detail="该笔 App Store 交易已被撤销或退款")
+
+    existing = session.scalar(
+        select(PaymentOrder)
+        .where(
+            PaymentOrder.platform == "apple_iap",
+            PaymentOrder.external_order_id == claims.transaction_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    plan = PLANS[0]
+    if existing is not None:
+        if existing.user_id != user.id:
+            raise HTTPException(status_code=409, detail="该笔 App Store 交易已绑定其他账号")
+        if existing.status == "refunded":
+            raise HTTPException(status_code=400, detail="该笔 App Store 交易已退款")
+        return AppleVerifyOut(
+            verified=True,
+            duplicate=True,
+            order_no=existing.order_no,
+            transaction_id=claims.transaction_id,
+            product=existing.product,
+            duration_days=plan.duration_days,
+            plan_expires_at=user.plan_expires_at.isoformat() if user.plan_expires_at else None,
+        )
+
+    now = datetime.now(UTC)
+    activate_membership(session, user, days=plan.duration_days, now=now, source="apple_iap")
+    order = PaymentOrder(
+        order_no=_order_no(),
+        platform="apple_iap",
+        external_order_id=claims.transaction_id,
+        user_id=user.id,
+        buyer_email=user.email,
+        buyer_phone=user.phone,
+        product=plan.id,
+        amount=Decimal(str(settings.ios_member_price_cny)),
+        status="delivered",
+        note=f"{plan.name} (Apple IAP {claims.environment})",
+        raw=claims.raw,
+        paid_at=now,
+        delivered_at=now,
+    )
+    session.add(order)
+    session.commit()
+    session.refresh(user)
+    return AppleVerifyOut(
+        verified=True,
+        duplicate=False,
+        order_no=order.order_no,
+        transaction_id=claims.transaction_id,
+        product=order.product,
+        duration_days=plan.duration_days,
+        plan_expires_at=user.plan_expires_at.isoformat() if user.plan_expires_at else None,
+    )
+
+
+@router.post(
+    "/apple/notifications",
+    response_model=AppleNotificationOut,
+    summary="Apple App Store Server Notifications V2 回调",
+    include_in_schema=False,
+)
+def apple_server_notifications(
+    body: AppleNotificationIn,
+    session: Annotated[Session, Depends(get_session)],
+) -> AppleNotificationOut:
+    try:
+        envelope = decode_apple_jws(body.signedPayload)
+    except AppleIAPError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    notification_type = str(envelope.get("notificationType") or "UNKNOWN").upper()
+    handled = False
+    if notification_type in {"REFUND", "REVOKE"}:
+        data = envelope.get("data") or {}
+        signed_tx = data.get("signedTransactionInfo") if isinstance(data, dict) else None
+        if isinstance(signed_tx, str) and signed_tx:
+            try:
+                tx = parse_transaction_jws(signed_tx)
+            except AppleIAPError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            handled = revoke_apple_order(
+                session,
+                transaction_id=tx.transaction_id,
+                duration_days=PLANS[0].duration_days,
+                reason=notification_type,
+                raw_event=envelope,
+            )
+            session.commit()
+
+    return AppleNotificationOut(
+        received=True,
+        notification_type=notification_type,
+        handled=handled,
     )

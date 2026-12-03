@@ -25,6 +25,19 @@ class Settings(BaseSettings):
     data_start_date: str = "2016-01-01"
     jwt_secret: str = "dev-only-change-me-please-32-bytes-min"
     jwt_ttl_minutes: int = 720
+    refresh_token_ttl_days: int = 60
+    refresh_token_grace_seconds: int = 30
+    ios_min_version: str = "1.0.0"
+    ios_latest_version: str = "1.0.0"
+    ios_maintenance_notice: str = ""
+    ios_show_redeem_entry: bool = False
+    ios_bundle_id: str = "com.iamlay.stocklab"
+    ios_member_product_id: str = "com.stocklab.member.30d"
+    ios_member_price_cny: float = 12.0
+    apple_iap_verify_jws: bool = False
+    apns_team_id: str = ""
+    apns_key_id: str = ""
+    apns_private_key_pem: str = ""
     otp_secret: str = "dev-only-change-me-please-32-bytes-min"
     auth_dev_mode: bool = True
     sms_provider: str = "none"
@@ -70,6 +83,15 @@ class Settings(BaseSettings):
         if provider == "brevo":
             return bool(self.brevo_api_key and self.from_address)
         return False
+
+    @property
+    def apns_configured(self) -> bool:
+        return bool(
+            self.apns_team_id.strip()
+            and self.apns_key_id.strip()
+            and self.apns_private_key_pem.strip()
+            and self.ios_bundle_id.strip()
+        )
 
     @field_validator("database_url", mode="before")
     @classmethod

@@ -1,0 +1,20 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "REPLACE_WITH_APPLE_TEAM_ID.com.iamlay.stocklab"
+        ],
+        "components": [
+          { "/": "/verify-email", "comment": "Email verification Universal Link" },
+          { "/": "/verify-email/*", "comment": "Email verification sub-paths" },
+          { "/": "/reset-password", "comment": "Password reset Universal Link" },
+          { "/": "/reset-password/*", "comment": "Password reset sub-paths" },
+          { "/": "/etf/*", "comment": "ETF detail & compare Universal Link" },
+          { "/": "/stocks/*", "comment": "Stock detail Universal Link" },
+          { "/": "/strategies/*", "comment": "Strategy detail Universal Link" }
+        ]
+      }
+    ]
+  }
+}

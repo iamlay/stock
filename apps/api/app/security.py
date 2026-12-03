@@ -109,6 +109,26 @@ def set_auth_cookie(response, token: str) -> None:
     )
 
 
+def clear_auth_cookie(response) -> None:
+    secure = settings.env in {"production", "staging"}
+    response.delete_cookie(
+        AUTH_COOKIE,
+        httponly=True,
+        secure=secure,
+        samesite="lax",
+        path="/",
+    )
+
+
+def hash_refresh_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode()).hexdigest()
+
+
+def generate_refresh_token() -> tuple[str, str]:
+    raw_token = secrets.token_urlsafe(48)
+    return raw_token, hash_refresh_token(raw_token)
+
+
 def create_action_token(user: User, purpose: str, ttl_minutes: int) -> str:
     expires = datetime.now(UTC) + timedelta(minutes=ttl_minutes)
     payload = {

@@ -15,6 +15,8 @@ class Plan(BaseModel):
     features: list[str]
     purchasable: bool
     purchase_channel: str
+    apple_product_id: str | None = None
+    ios_price_cny: float | None = None
 
     @computed_field
     @property
@@ -41,6 +43,8 @@ PLANS: list[Plan] = [
         ],
         purchasable=True,
         purchase_channel="ezfpy",
+        apple_product_id=settings.ios_member_product_id,
+        ios_price_cny=settings.ios_member_price_cny,
     ),
 ]
 

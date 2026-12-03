@@ -16,6 +16,7 @@ from app.db.models import (
     UserNotification,
     WatchlistItem,
 )
+from app.services.apns import dispatch_user_alert_pushes
 from app.services.bollinger import compute_bollinger
 from app.services.email import EmailNotConfigured, EmailSendError, send_email
 from app.services.membership import has_premium_access
@@ -41,13 +42,14 @@ def run_stock_alerts(session: Session, *, as_of: date | None = None) -> dict:
     user_ids = set(session.scalars(select(WatchlistItem.user_id)).all())
     user_ids.update(session.scalars(select(StockWatchlist.user_id)).all())
     if not user_ids:
-        return {"users": 0, "notifications": 0, "emails": 0}
+        return {"users": 0, "notifications": 0, "emails": 0, "pushes": 0}
 
     users = session.scalars(
         select(User).where(User.id.in_(user_ids), User.status == "active")
     ).all()
     created_total = 0
     emails = 0
+    pushes = 0
 
     for user in users:
         stock_codes = list(
@@ -316,10 +318,29 @@ def run_stock_alerts(session: Session, *, as_of: date | None = None) -> dict:
             created_total += new_count
             if _send_digest(user, lines):
                 emails += 1
+            unread = len(
+                session.scalars(
+                    select(UserNotification.id).where(
+                        UserNotification.user_id == user.id,
+                        UserNotification.read_at.is_(None),
+                    )
+                ).all()
+            )
+            push_title = lines[0] if len(lines) == 1 else f"StockLab 有 {len(lines)} 条新自选提醒"
+            push_body = lines[0] if len(lines) == 1 else "；".join(lines[:3])
+            pushes += dispatch_user_alert_pushes(
+                session,
+                user_id=user.id,
+                title=push_title,
+                body=push_body,
+                route="/notifications",
+                badge=unread,
+            )
 
     session.commit()
     return {
         "users": len(users),
         "notifications": created_total,
         "emails": emails,
+        "pushes": pushes,
     }

@@ -2,24 +2,44 @@ from __future__ import annotations
 
 import hmac
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_session
-from app.db.models import InviteUsage, User
+from app.db.models import (
+    DevicePushToken,
+    DividendEntitlement,
+    DividendReceipt,
+    InviteUsage,
+    PortfolioAccount,
+    PortfolioAuditEvent,
+    PortfolioDeletion,
+    PortfolioEntry,
+    PortfolioPrivacyAcceptance,
+    PortfolioReviewRange,
+    RefreshToken,
+    StockWatchlist,
+    User,
+    UserNotification,
+    WatchlistItem,
+)
 from app.security import (
+    clear_auth_cookie,
     create_access_token,
     create_action_token,
     decode_action_token,
     generate_code,
+    generate_refresh_token,
     get_current_user,
+    get_optional_user,
     hash_password,
+    hash_refresh_token,
     set_auth_cookie,
     verify_code,
     verify_password,
@@ -59,6 +79,8 @@ class SmsResponse(BaseModel):
 class LoginRequest(BaseModel):
     phone: str = Field(pattern=r"^1[3-9]\d{9}$")
     code: str = Field(min_length=6, max_length=6)
+    device_id: str | None = Field(default=None, max_length=64)
+    device_name: str | None = Field(default=None, max_length=64)
 
 
 class RegisterRequest(BaseModel):
@@ -77,6 +99,8 @@ class BindPhoneRequest(BaseModel):
 class EmailLoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
+    device_id: str | None = Field(default=None, max_length=64)
+    device_name: str | None = Field(default=None, max_length=64)
 
 
 class UserOut(BaseModel):
@@ -93,8 +117,35 @@ class UserOut(BaseModel):
 
 class TokenResponse(BaseModel):
     access_token: str
+    refresh_token: str | None = None
+    expires_in: int
     token_type: str = "bearer"
     user: UserOut
+
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: str = Field(min_length=20, max_length=256)
+    device_id: str | None = Field(default=None, max_length=64)
+    device_name: str | None = Field(default=None, max_length=64)
+
+
+class LogoutRequest(BaseModel):
+    refresh_token: str | None = Field(default=None, max_length=256)
+    device_id: str | None = Field(default=None, max_length=64)
+    all_devices: bool = False
+
+
+class LogoutResponse(BaseModel):
+    logged_out: bool
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str | None = Field(default=None, max_length=128)
+    confirm_text: str = Field(min_length=1, max_length=32)
+
+
+class DeleteAccountResponse(BaseModel):
+    deleted: bool
 
 
 class RegisterResponse(BaseModel):
@@ -165,11 +216,46 @@ def _user_out(user: User) -> UserOut:
     )
 
 
-def _token_response(user: User, response: Response | None = None) -> TokenResponse:
+def _ensure_utc(dt: datetime) -> datetime:
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+def _issue_refresh_token(
+    session: Session,
+    user: User,
+    *,
+    device_id: str | None = None,
+    device_name: str | None = None,
+) -> tuple[str, RefreshToken]:
+    raw_token, token_hash = generate_refresh_token()
+    now = datetime.now(UTC)
+    row = RefreshToken(
+        user_id=user.id,
+        token_hash=token_hash,
+        device_id=device_id,
+        device_name=device_name,
+        expires_at=now + timedelta(days=settings.refresh_token_ttl_days),
+        last_used_at=now,
+    )
+    session.add(row)
+    return raw_token, row
+
+
+def _token_response(
+    user: User,
+    response: Response | None = None,
+    *,
+    refresh_token: str | None = None,
+) -> TokenResponse:
     token = create_access_token(user)
     if response is not None:
         set_auth_cookie(response, token)
-    return TokenResponse(access_token=token, user=_user_out(user))
+    return TokenResponse(
+        access_token=token,
+        refresh_token=refresh_token,
+        expires_in=settings.jwt_ttl_minutes * 60,
+        user=_user_out(user),
+    )
 
 
 def _send_verification(user: User, next_path: str | None = None) -> tuple[bool, str | None]:
@@ -244,10 +330,17 @@ def login(
     if user.email is not None and user.email_verified_at is None:
         raise HTTPException(status_code=403, detail="请先验证邮箱后再登录")
     user.last_login_at = datetime.now(UTC)
+    session.flush()
+    raw_refresh, _ = _issue_refresh_token(
+        session,
+        user,
+        device_id=payload.device_id,
+        device_name=payload.device_name,
+    )
     session.commit()
     session.refresh(user)
 
-    return _token_response(user, response)
+    return _token_response(user, response, refresh_token=raw_refresh)
 
 
 @router.post("/auth/register", response_model=RegisterResponse, summary="邮箱注册")
@@ -382,9 +475,126 @@ def login_email(
     if user.email_verified_at is None:
         raise HTTPException(status_code=403, detail="请先验证邮箱后再登录")
     user.last_login_at = datetime.now(UTC)
+    raw_refresh, _ = _issue_refresh_token(
+        session,
+        user,
+        device_id=payload.device_id,
+        device_name=payload.device_name,
+    )
     session.commit()
     session.refresh(user)
-    return _token_response(user, response)
+    return _token_response(user, response, refresh_token=raw_refresh)
+
+
+@router.post("/auth/refresh", response_model=TokenResponse, summary="刷新访问令牌")
+def refresh_access_token(
+    payload: RefreshTokenRequest,
+    request: Request,
+    response: Response,
+    session: Annotated[Session, Depends(get_session)],
+) -> TokenResponse:
+    check_rate_limit(
+        session,
+        key=rate_limit_key("refresh_ip", client_ip(request)),
+        limit=60,
+        window_seconds=900,
+        message="刷新过于频繁，请稍后再试",
+    )
+    token_hash = hash_refresh_token(payload.refresh_token)
+    row = session.scalar(select(RefreshToken).where(RefreshToken.token_hash == token_hash))
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="刷新令牌无效")
+
+    now = datetime.now(UTC)
+    if _ensure_utc(row.expires_at) <= now:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="刷新令牌已过期")
+
+    user = session.get(User, row.user_id)
+    if user is None or user.status != "active":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号不可用")
+    if user.email is not None and user.email_verified_at is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="请先验证邮箱")
+
+    if row.revoked_at is not None:
+        revoked_at = _ensure_utc(row.revoked_at)
+        within_grace = (
+            row.replaced_by_hash is not None
+            and (now - revoked_at).total_seconds() <= settings.refresh_token_grace_seconds
+        )
+        if not within_grace:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="刷新令牌已失效，请重新登录",
+            )
+        # Grace window for flaky mobile networks: issue a fresh pair cleanly.
+        new_raw, _ = _issue_refresh_token(
+            session,
+            user,
+            device_id=payload.device_id or row.device_id,
+            device_name=payload.device_name or row.device_name,
+        )
+        session.commit()
+        session.refresh(user)
+        return _token_response(user, response, refresh_token=new_raw)
+
+    new_raw, new_row = _issue_refresh_token(
+        session,
+        user,
+        device_id=payload.device_id or row.device_id,
+        device_name=payload.device_name or row.device_name,
+    )
+    row.revoked_at = now
+    row.last_used_at = now
+    row.replaced_by_hash = new_row.token_hash
+    session.commit()
+    session.refresh(user)
+    return _token_response(user, response, refresh_token=new_raw)
+
+
+@router.post("/auth/logout", response_model=LogoutResponse, summary="退出登录并吊销会话")
+def logout(
+    response: Response,
+    session: Annotated[Session, Depends(get_session)],
+    payload: LogoutRequest | None = None,
+    user: Annotated[User | None, Depends(get_optional_user)] = None,
+) -> LogoutResponse:
+    now = datetime.now(UTC)
+    body = payload or LogoutRequest()
+    if body.refresh_token:
+        token_hash = hash_refresh_token(body.refresh_token)
+        row = session.scalar(select(RefreshToken).where(RefreshToken.token_hash == token_hash))
+        if row is not None and row.revoked_at is None:
+            row.revoked_at = now
+    if user is not None:
+        if body.all_devices:
+            user.token_version += 1
+            rows = session.scalars(
+                select(RefreshToken).where(
+                    RefreshToken.user_id == user.id,
+                    RefreshToken.revoked_at.is_(None),
+                )
+            ).all()
+            for item in rows:
+                item.revoked_at = now
+        elif body.device_id:
+            rows = session.scalars(
+                select(RefreshToken).where(
+                    RefreshToken.user_id == user.id,
+                    RefreshToken.device_id == body.device_id,
+                    RefreshToken.revoked_at.is_(None),
+                )
+            ).all()
+            for item in rows:
+                item.revoked_at = now
+            session.execute(
+                delete(DevicePushToken).where(
+                    DevicePushToken.user_id == user.id,
+                    DevicePushToken.device_id == body.device_id,
+                )
+            )
+    session.commit()
+    clear_auth_cookie(response)
+    return LogoutResponse(logged_out=True)
 
 
 @router.post("/auth/bind-phone", response_model=UserOut, summary="绑定手机号")
@@ -504,6 +714,15 @@ def reset_password(
         raise HTTPException(status_code=400, detail="链接无效或已过期")
     user.password_hash = hash_password(payload.password)
     user.token_version += 1
+    now = datetime.now(UTC)
+    active_tokens = session.scalars(
+        select(RefreshToken).where(
+            RefreshToken.user_id == user.id,
+            RefreshToken.revoked_at.is_(None),
+        )
+    ).all()
+    for item in active_tokens:
+        item.revoked_at = now
     session.commit()
     return ResetPasswordResponse(reset=True)
 
@@ -533,6 +752,62 @@ def redeem(
 @router.get("/me", response_model=UserOut, summary="当前用户")
 def me(user: Annotated[User, Depends(get_current_user)]) -> UserOut:
     return _user_out(user)
+
+
+@router.delete("/me", response_model=DeleteAccountResponse, summary="自助注销账号")
+def delete_me(
+    payload: DeleteAccountRequest,
+    response: Response,
+    session: Annotated[Session, Depends(get_session)],
+    user: Annotated[User, Depends(get_current_user)],
+) -> DeleteAccountResponse:
+    if user.role == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="管理员账号不可自助注销，请通过后台处理",
+        )
+    if payload.confirm_text.strip() not in {"DELETE", "注销"}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="请输入 DELETE 或 注销 以确认永久注销账号",
+        )
+    if user.password_hash:
+        if not payload.password or not verify_password(payload.password, user.password_hash):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="密码错误")
+
+    lock_user(session, user)
+
+    # Explicitly remove personal workspace rows (consistent on both PostgreSQL & SQLite).
+    session.execute(delete(DividendReceipt).where(DividendReceipt.user_id == user.id))
+    session.execute(delete(DividendEntitlement).where(DividendEntitlement.user_id == user.id))
+    session.execute(delete(PortfolioReviewRange).where(PortfolioReviewRange.user_id == user.id))
+    session.execute(delete(PortfolioEntry).where(PortfolioEntry.user_id == user.id))
+    session.execute(delete(PortfolioAuditEvent).where(PortfolioAuditEvent.user_id == user.id))
+    session.execute(delete(PortfolioAccount).where(PortfolioAccount.user_id == user.id))
+    session.execute(
+        delete(PortfolioPrivacyAcceptance).where(PortfolioPrivacyAcceptance.user_id == user.id)
+    )
+    session.execute(delete(PortfolioDeletion).where(PortfolioDeletion.user_id == user.id))
+    session.execute(delete(WatchlistItem).where(WatchlistItem.user_id == user.id))
+    session.execute(delete(StockWatchlist).where(StockWatchlist.user_id == user.id))
+    session.execute(delete(UserNotification).where(UserNotification.user_id == user.id))
+    session.execute(delete(DevicePushToken).where(DevicePushToken.user_id == user.id))
+    session.execute(delete(RefreshToken).where(RefreshToken.user_id == user.id))
+
+    # Anonymize the user row while preserving financial audit foreign keys (orders/redeem codes).
+    user.email = None
+    user.phone = None
+    user.password_hash = None
+    user.email_verified_at = None
+    user.status = "deleted"
+    user.plan = "free"
+    user.plan_expires_at = None
+    user.entitlement_source = None
+    user.token_version += 1
+
+    session.commit()
+    clear_auth_cookie(response)
+    return DeleteAccountResponse(deleted=True)
 
 
 @router.post("/membership/trial", response_model=UserOut, summary="主动开始七天体验")

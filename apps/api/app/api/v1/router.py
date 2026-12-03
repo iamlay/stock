@@ -9,6 +9,7 @@ from app.api.v1 import (
     dividend_events,
     etfs,
     market,
+    mobile,
     notifications,
     plans,
     portfolio,
@@ -38,3 +39,4 @@ api_router.include_router(billing.router)
 api_router.include_router(previews.router)
 
 api_router.include_router(portfolio.router)
+api_router.include_router(mobile.router)
