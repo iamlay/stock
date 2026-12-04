@@ -3,7 +3,7 @@
     "details": [
       {
         "appIDs": [
-          "REPLACE_WITH_APPLE_TEAM_ID.com.iamlay.stocklab"
+          "356DMCBGE9.com.iamlay.stocklab"
         ],
         "components": [
           { "/": "/verify-email", "comment": "Email verification Universal Link" },

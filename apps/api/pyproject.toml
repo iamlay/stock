@@ -12,6 +12,8 @@ dependencies = [
   "alembic>=1.13,<2",
   "psycopg[binary]>=3.2,<4",
   "pyjwt>=2.8,<3",
+  "cryptography>=43,<47",
+  "httpx[http2]>=0.27,<1",
   "email-validator>=2.2,<3",
 ]
 
