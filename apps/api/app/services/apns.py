@@ -28,6 +28,46 @@ class ApnsSendResult:
     reason: str | None = None
 
 
+@dataclass(frozen=True)
+class ApnsProbeResult:
+    environment: str
+    auth_ok: bool
+    status_code: int | None = None
+    reason: str | None = None
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class ApnsDeviceDispatchResult:
+    device_id: str
+    environment: str
+    token_prefix: str
+    ok: bool
+    status_code: int | None = None
+    invalid_token: bool = False
+    reason: str | None = None
+    error: str | None = None
+
+
+def missing_apns_env_fields() -> list[str]:
+    missing: list[str] = []
+    if not settings.apns_team_id.strip():
+        missing.append("STOCKLAB_APNS_TEAM_ID")
+    if not settings.apns_key_id.strip():
+        missing.append("STOCKLAB_APNS_KEY_ID")
+    if not settings.apns_private_key_pem.strip():
+        missing.append("STOCKLAB_APNS_PRIVATE_KEY_PEM")
+    if not settings.ios_bundle_id.strip():
+        missing.append("STOCKLAB_IOS_BUNDLE_ID")
+    return missing
+
+
+def _mask_token(token: str) -> str:
+    if len(token) <= 12:
+        return token
+    return f"{token[:8]}...{token[-4:]}"
+
+
 def _normalized_pem(raw: str) -> str:
     return raw.replace("\\n", "\n").strip()
 
@@ -161,3 +201,108 @@ def dispatch_user_alert_pushes(
     if invalid_ids:
         session.execute(delete(DevicePushToken).where(DevicePushToken.id.in_(invalid_ids)))
     return sent
+
+
+def probe_apns_environment(
+    environment: str,
+    *,
+    auth_jwt: str | None = None,
+    sender=send_apns_push,
+) -> ApnsProbeResult:
+    """Probe APNs auth & HTTP/2 connectivity with a synthetic device token.
+
+    Apple validates the provider JWT, key/team/topic permissions before checking
+    the device token, so HTTP 400 + reason='BadDeviceToken' proves provider auth works.
+    """
+    payload = build_apns_payload(title="APNs Probe", body="connectivity check")
+    try:
+        res = sender(
+            device_token="0" * 64,
+            environment=environment,
+            payload=payload,
+            auth_jwt=auth_jwt,
+        )
+    except Exception as exc:
+        logger.warning("APNs probe failed for env=%s: %s", environment, exc)
+        return ApnsProbeResult(
+            environment=environment,
+            auth_ok=False,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+
+    auth_ok = res.ok or (res.status_code == 400 and res.reason == "BadDeviceToken")
+    return ApnsProbeResult(
+        environment=environment,
+        auth_ok=auth_ok,
+        status_code=res.status_code,
+        reason=res.reason,
+    )
+
+
+def send_user_test_pushes(
+    session: Session,
+    *,
+    user_id: int,
+    title: str,
+    body: str,
+    route: str = "/notifications",
+    badge: int | None = 1,
+    device_id: str | None = None,
+    prune_invalid: bool = False,
+    sender=send_apns_push,
+) -> tuple[list[ApnsDeviceDispatchResult], int]:
+    stmt = select(DevicePushToken).where(
+        DevicePushToken.user_id == user_id,
+        DevicePushToken.platform == "ios",
+    )
+    if device_id is not None:
+        stmt = stmt.where(DevicePushToken.device_id == device_id)
+    devices = session.scalars(stmt.order_by(DevicePushToken.updated_at.desc())).all()
+    if not devices:
+        return [], 0
+
+    payload = build_apns_payload(title=title, body=body, route=route, badge=badge)
+    results: list[ApnsDeviceDispatchResult] = []
+    invalid_ids: list[int] = []
+    for device in devices:
+        masked = _mask_token(device.push_token)
+        try:
+            res = sender(
+                device_token=device.push_token,
+                environment=device.environment,
+                payload=payload,
+            )
+        except Exception as exc:
+            logger.exception(
+                "APNs test push failed for user=%s device=%s", user_id, device.device_id
+            )
+            results.append(
+                ApnsDeviceDispatchResult(
+                    device_id=device.device_id,
+                    environment=device.environment,
+                    token_prefix=masked,
+                    ok=False,
+                    error=f"{type(exc).__name__}: {exc}",
+                )
+            )
+            continue
+
+        if res.invalid_token:
+            invalid_ids.append(device.id)
+        results.append(
+            ApnsDeviceDispatchResult(
+                device_id=device.device_id,
+                environment=device.environment,
+                token_prefix=masked,
+                ok=res.ok,
+                status_code=res.status_code,
+                invalid_token=res.invalid_token,
+                reason=res.reason,
+            )
+        )
+
+    pruned = 0
+    if prune_invalid and invalid_ids:
+        session.execute(delete(DevicePushToken).where(DevicePushToken.id.in_(invalid_ids)))
+        pruned = len(invalid_ids)
+    return results, pruned

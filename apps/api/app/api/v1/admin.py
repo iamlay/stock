@@ -37,8 +37,15 @@ from app.db.models import (
     WatchlistItem,
 )
 from app.security import get_current_admin, hash_password
+from app.services.apns import (
+    build_apns_jwt,
+    missing_apns_env_fields,
+    probe_apns_environment,
+    send_user_test_pushes,
+)
 from app.services.invites import expire_invites, generate_invites
 from app.services.membership import TRIAL_DAYS, activate_membership, new_code
+from app.settings import settings
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -1556,3 +1563,226 @@ def refund_order(
         detail={"code": code.code if code else None, "revoked": code.status if code else None},
     )
     return _order_out(order, code.code if code else None)
+
+
+class ApnsProbeRequest(BaseModel):
+    environments: list[Literal["sandbox", "production"]] = Field(
+        default_factory=lambda: ["sandbox", "production"],
+        min_length=1,
+        max_length=2,
+    )
+
+
+class ApnsProbeEnvOut(BaseModel):
+    environment: str
+    auth_ok: bool
+    status_code: int | None = None
+    reason: str | None = None
+    error: str | None = None
+
+
+class ApnsProbeOut(BaseModel):
+    configured: bool
+    missing_fields: list[str]
+    bundle_id: str
+    team_id_set: bool
+    key_id_set: bool
+    private_key_set: bool
+    jwt_ok: bool
+    jwt_error: str | None = None
+    results: list[ApnsProbeEnvOut]
+    registered_ios_devices: int
+
+
+class ApnsTestPushRequest(BaseModel):
+    user_id: int | None = None
+    device_id: str | None = Field(default=None, min_length=1, max_length=64)
+    title: str = Field(default="StockLab 推送测试", min_length=1, max_length=120)
+    body: str = Field(
+        default="收到这条通知说明 APNs 推送服务正常", min_length=1, max_length=300
+    )
+    route: str = Field(default="/notifications", min_length=1, max_length=120)
+    badge: int | None = Field(default=1, ge=0, le=999)
+    prune_invalid: bool = False
+
+
+class ApnsDeviceDispatchOut(BaseModel):
+    device_id: str
+    environment: str
+    token_prefix: str
+    ok: bool
+    status_code: int | None = None
+    invalid_token: bool = False
+    reason: str | None = None
+    error: str | None = None
+
+
+class ApnsTestPushOut(BaseModel):
+    user_id: int
+    total_devices: int
+    sent: int
+    failed: int
+    pruned_invalid: int
+    results: list[ApnsDeviceDispatchOut]
+
+
+@router.post(
+    "/apns/probe",
+    response_model=ApnsProbeOut,
+    summary="诊断 APNs 推送配置与 Apple 鉴权连通性",
+)
+def probe_apns(
+    request: Request,
+    session: Annotated[Session, Depends(get_session)],
+    admin: Annotated[User, Depends(get_current_admin)],
+    body: ApnsProbeRequest | None = None,
+) -> ApnsProbeOut:
+    req = body or ApnsProbeRequest()
+    missing = missing_apns_env_fields()
+    configured = settings.apns_configured
+    registered_ios_devices = (
+        session.scalar(
+            select(func.count())
+            .select_from(DevicePushToken)
+            .where(DevicePushToken.platform == "ios")
+        )
+        or 0
+    )
+
+    jwt_ok = False
+    jwt_error: str | None = None
+    auth_jwt: str | None = None
+    if configured:
+        try:
+            auth_jwt = build_apns_jwt()
+            jwt_ok = True
+        except Exception as exc:
+            jwt_error = f"{type(exc).__name__}: {exc}"
+
+    seen: set[str] = set()
+    envs = [env for env in req.environments if not (env in seen or seen.add(env))]
+    probe_results: list[ApnsProbeEnvOut] = []
+    if jwt_ok and auth_jwt is not None:
+        for env in envs:
+            res = probe_apns_environment(env, auth_jwt=auth_jwt)
+            probe_results.append(
+                ApnsProbeEnvOut(
+                    environment=res.environment,
+                    auth_ok=res.auth_ok,
+                    status_code=res.status_code,
+                    reason=res.reason,
+                    error=res.error,
+                )
+            )
+
+    _audit(
+        session,
+        admin,
+        request,
+        action="apns_probe",
+        target_type="apns",
+        target_id=settings.ios_bundle_id or None,
+        detail={
+            "configured": configured,
+            "jwt_ok": jwt_ok,
+            "results": [
+                {
+                    "environment": item.environment,
+                    "auth_ok": item.auth_ok,
+                    "status_code": item.status_code,
+                    "reason": item.reason,
+                }
+                for item in probe_results
+            ],
+        },
+    )
+
+    return ApnsProbeOut(
+        configured=configured,
+        missing_fields=missing,
+        bundle_id=settings.ios_bundle_id,
+        team_id_set=bool(settings.apns_team_id.strip()),
+        key_id_set=bool(settings.apns_key_id.strip()),
+        private_key_set=bool(settings.apns_private_key_pem.strip()),
+        jwt_ok=jwt_ok,
+        jwt_error=jwt_error,
+        results=probe_results,
+        registered_ios_devices=int(registered_ios_devices),
+    )
+
+
+@router.post(
+    "/apns/test-push",
+    response_model=ApnsTestPushOut,
+    summary="向指定用户已注册的 iOS 设备发送测试推送",
+)
+def test_apns_push(
+    payload: ApnsTestPushRequest,
+    request: Request,
+    session: Annotated[Session, Depends(get_session)],
+    admin: Annotated[User, Depends(get_current_admin)],
+) -> ApnsTestPushOut:
+    missing = missing_apns_env_fields()
+    if not settings.apns_configured:
+        raise HTTPException(
+            status_code=400,
+            detail=f"APNs 尚未配置完整，缺少环境变量: {', '.join(missing)}",
+        )
+
+    target_user_id = payload.user_id if payload.user_id is not None else admin.id
+    target_user = session.get(User, target_user_id)
+    if target_user is None:
+        raise HTTPException(status_code=404, detail="目标用户不存在")
+
+    dispatch_results, pruned = send_user_test_pushes(
+        session,
+        user_id=target_user.id,
+        title=payload.title,
+        body=payload.body,
+        route=payload.route,
+        badge=payload.badge,
+        device_id=payload.device_id,
+        prune_invalid=payload.prune_invalid,
+    )
+    if pruned:
+        session.commit()
+
+    sent = sum(1 for item in dispatch_results if item.ok)
+    failed = len(dispatch_results) - sent
+
+    _audit(
+        session,
+        admin,
+        request,
+        action="apns_test_push",
+        target_type="user",
+        target_id=str(target_user.id),
+        detail={
+            "device_id": payload.device_id,
+            "total_devices": len(dispatch_results),
+            "sent": sent,
+            "failed": failed,
+            "pruned_invalid": pruned,
+        },
+    )
+
+    return ApnsTestPushOut(
+        user_id=target_user.id,
+        total_devices=len(dispatch_results),
+        sent=sent,
+        failed=failed,
+        pruned_invalid=pruned,
+        results=[
+            ApnsDeviceDispatchOut(
+                device_id=item.device_id,
+                environment=item.environment,
+                token_prefix=item.token_prefix,
+                ok=item.ok,
+                status_code=item.status_code,
+                invalid_token=item.invalid_token,
+                reason=item.reason,
+                error=item.error,
+            )
+            for item in dispatch_results
+        ],
+    )
