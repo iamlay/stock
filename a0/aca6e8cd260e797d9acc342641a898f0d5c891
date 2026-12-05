@@ -1,0 +1,26 @@
+.env.example
+  h_523b24c2ba7179 33-37
+apps/api/app/api/v1/auth.py
+  h_523b24c2ba7179 63,285-292,298-305,307-311,314-320
+apps/api/app/main.py
+  h_523b24c2ba7179 35
+apps/api/app/services/sms.py
+  h_523b24c2ba7179 1-94
+apps/api/app/settings.py
+  h_523b24c2ba7179 44,88-94
+apps/api/tests/test_auth.py
+  h_523b24c2ba7179 1,6-7,76-164
+apps/web/components/login-form.tsx
+  h_523b24c2ba7179 5,25-26,31-36,42,44,48,52-53,275,278,281-283,288
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a0aca6e8cd260e797d9acc342641a898f0d5c891",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
