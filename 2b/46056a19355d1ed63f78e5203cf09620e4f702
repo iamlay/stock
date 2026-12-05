@@ -1,0 +1,18 @@
+apps/api/app/api/v1/admin.py
+  h_523b24c2ba7179 40-45,48,1566-1788
+apps/api/app/services/apns.py
+  h_523b24c2ba7179 31-70,204-308
+apps/api/tests/test_apns.py
+  h_523b24c2ba7179 5-12,17,19,130-415
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2b46056a19355d1ed63f78e5203cf09620e4f702",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
