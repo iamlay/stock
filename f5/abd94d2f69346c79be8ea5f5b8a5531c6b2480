@@ -1,0 +1,26 @@
+apps/api/app/api/v1/admin.py
+  h_523b24c2ba7179 11,18-22,26-31,33-34,36-37,39,182-196,729-883
+apps/api/tests/test_admin.py
+  h_523b24c2ba7179 1,5-17,20,394-751
+apps/web/app/(app)/admin/redeem-codes/page.tsx
+  h_523b24c2ba7179 43-45
+apps/web/app/(app)/admin/users/[id]/page.tsx
+  h_523b24c2ba7179 7-10,18,90-93,114,197-246,249-251,257,526-552
+apps/web/app/(app)/admin/users/page.tsx
+  h_523b24c2ba7179 7-10,14,30,41-42,75,144,184,239-241,244-248,252,255,260,266-286,288,292-310,390-419
+apps/web/components/admin-user-modals.tsx
+  h_523b24c2ba7179 1-236
+apps/web/lib/auth.ts
+  h_523b24c2ba7179 716-736
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f5abd94d2f69346c79be8ea5f5b8a5531c6b2480",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
