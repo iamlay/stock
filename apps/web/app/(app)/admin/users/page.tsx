@@ -5,8 +5,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import {
+  AdminDeleteUserModal,
+  AdminResetPasswordModal,
+} from "@/components/admin-user-modals";
+import {
   adminListUsers,
   adminUpdateUser,
+  clearToken,
   fetchMe,
   getToken,
   type AdminUser,
@@ -22,6 +27,7 @@ export default function AdminUsersPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
+  const [currentAdminId, setCurrentAdminId] = useState<number | null>(null);
   const [items, setItems] = useState<AdminUser[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -32,6 +38,8 @@ export default function AdminUsersPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [editing, setEditing] = useState<AdminUser | null>(null);
+  const [resetTarget, setResetTarget] = useState<AdminUser | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
   const [days, setDays] = useState(365);
   const [busy, setBusy] = useState(false);
 
@@ -64,6 +72,7 @@ export default function AdminUsersPage() {
           setForbidden(true);
           return;
         }
+        setCurrentAdminId(profile.id);
         await load(1);
       })
       .catch(() => router.replace("/login"))
@@ -132,7 +141,7 @@ export default function AdminUsersPage() {
     <div className="space-y-6">
       <div>
         <h1 className="font-serif text-3xl text-ink">用户管理</h1>
-        <p className="mt-1 text-sm text-muted">搜索、封禁、调整会员</p>
+        <p className="mt-1 text-sm text-muted">搜索、封禁、调整会员、重置密码与移除用户</p>
       </div>
 
       {message ? <p className="text-xs text-jade-deep">{message}</p> : null}
@@ -172,6 +181,7 @@ export default function AdminUsersPage() {
             <option value="">全部状态</option>
             <option value="active">正常</option>
             <option value="banned">已封禁</option>
+            <option value="deleted">已注销</option>
           </select>
           <button
             type="button"
@@ -226,30 +236,77 @@ export default function AdminUsersPage() {
                       className={`inline-flex rounded-sm px-1.5 py-0.5 text-[11px] ${
                         user.status === "banned"
                           ? "bg-[#f8ece9] text-[#9a3f2c]"
-                          : "bg-jade-soft text-jade-deep"
+                          : user.status === "deleted"
+                            ? "bg-[#f1efe8] text-muted"
+                            : "bg-jade-soft text-jade-deep"
                       }`}
                     >
-                      {user.status === "banned" ? "已封禁" : "正常"}
+                      {user.status === "banned"
+                        ? "已封禁"
+                        : user.status === "deleted"
+                          ? "已注销"
+                          : "正常"}
                     </span>
                   </td>
                   <td className="py-2 text-right">
-                    <div className="flex justify-end gap-2 text-xs">
+                    <div className="flex justify-end gap-2.5 text-xs">
                       <button
                         type="button"
+                        disabled={user.status === "deleted"}
                         onClick={() => {
                           setEditing(user);
                           setDays(365);
                         }}
-                        className="text-jade-deep hover:underline"
+                        className="text-jade-deep hover:underline disabled:cursor-not-allowed disabled:text-muted/50 disabled:no-underline"
                       >
                         会员
                       </button>
                       <button
                         type="button"
+                        disabled={!user.email || user.status === "deleted"}
+                        title={
+                          user.status === "deleted"
+                            ? "已注销用户不可重置密码"
+                            : !user.email
+                              ? "该用户未绑定邮箱，无法设置密码"
+                              : undefined
+                        }
+                        onClick={() => {
+                          setError(null);
+                          setMessage(null);
+                          setResetTarget(user);
+                        }}
+                        className="text-ink-soft hover:underline disabled:cursor-not-allowed disabled:text-muted/50 disabled:no-underline"
+                      >
+                        重置密码
+                      </button>
+                      <button
+                        type="button"
+                        disabled={user.status === "deleted" || user.id === currentAdminId}
+                        title={user.id === currentAdminId ? "不能封禁自己" : undefined}
                         onClick={() => onToggleBan(user)}
-                        className="text-loss hover:underline"
+                        className="text-amber hover:underline disabled:cursor-not-allowed disabled:text-muted/50 disabled:no-underline"
                       >
                         {user.status === "banned" ? "解封" : "封禁"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={user.role === "admin" || user.id === currentAdminId}
+                        title={
+                          user.id === currentAdminId
+                            ? "不能移除自己"
+                            : user.role === "admin"
+                              ? "不能移除管理员账号"
+                              : undefined
+                        }
+                        onClick={() => {
+                          setError(null);
+                          setMessage(null);
+                          setDeleteTarget(user);
+                        }}
+                        className="text-loss hover:underline disabled:cursor-not-allowed disabled:text-muted/50 disabled:no-underline"
+                      >
+                        移除
                       </button>
                     </div>
                   </td>
@@ -329,6 +386,36 @@ export default function AdminUsersPage() {
             </div>
           </div>
         </div>
+      ) : null}
+
+      {resetTarget ? (
+        <AdminResetPasswordModal
+          user={resetTarget}
+          onClose={() => setResetTarget(null)}
+          onSuccess={async (result) => {
+            setResetTarget(null);
+            if (result.user_id === currentAdminId) {
+              await clearToken();
+              router.replace("/login");
+              return;
+            }
+            setMessage(`已为 ${result.email} 重置密码，该用户需使用新密码重新登录`);
+          }}
+        />
+      ) : null}
+
+      {deleteTarget ? (
+        <AdminDeleteUserModal
+          user={deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          onSuccess={async () => {
+            const label = deleteTarget.email ?? deleteTarget.phone ?? `#${deleteTarget.id}`;
+            const nextPage = items.length === 1 && page > 1 ? page - 1 : page;
+            setDeleteTarget(null);
+            setMessage(`已移除用户 ${label}`);
+            await load(nextPage);
+          }}
+        />
       ) : null}
     </div>
   );

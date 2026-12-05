@@ -1,11 +1,23 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
-from app.db.models import BacktestRun, PaymentOrder, User
+from app.db.models import (
+    AdminAuditLog,
+    BacktestRun,
+    DevicePushToken,
+    PaymentOrder,
+    PortfolioAccount,
+    PortfolioPrivacyAcceptance,
+    RedeemCode,
+    RefreshToken,
+    User,
+    UserNotification,
+    WatchlistItem,
+)
 from app.db.session import get_session
 from app.main import app
-from app.security import create_access_token
+from app.security import create_access_token, hash_password, hash_refresh_token
 
 
 def _client(session) -> TestClient:
@@ -377,5 +389,363 @@ def test_admin_user_orders_paginate(session) -> None:
             headers=headers,
         ).json()
         assert len(second["items"]) == 1
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_admin_can_reset_user_password_and_revoke_sessions(session) -> None:
+    client = _client(session)
+    try:
+        headers = _headers(session)
+        target = User(
+            email="resetme@example.com",
+            password_hash=hash_password("OldPassword123!"),
+            role="member",
+            plan="free",
+            email_verified_at=datetime.now(UTC),
+        )
+        session.add(target)
+        session.commit()
+        session.refresh(target)
+
+        login_resp = client.post(
+            "/api/v1/auth/login/email",
+            json={"email": "resetme@example.com", "password": "OldPassword123!"},
+        )
+        assert login_resp.status_code == 200
+        old_access = login_resp.json()["access_token"]
+        old_refresh = login_resp.json()["refresh_token"]
+
+        reset_resp = client.post(
+            f"/api/v1/admin/users/{target.id}/reset-password",
+            json={"password": "NewPassword456!"},
+            headers=headers,
+        )
+        assert reset_resp.status_code == 200
+        assert reset_resp.json() == {
+            "user_id": target.id,
+            "email": "resetme@example.com",
+            "reset": True,
+        }
+
+        # Old access token and refresh token are invalidated immediately.
+        assert (
+            client.get("/api/v1/me", headers={"Authorization": f"Bearer {old_access}"}).status_code
+            == 401
+        )
+        assert (
+            client.post("/api/v1/auth/refresh", json={"refresh_token": old_refresh}).status_code
+            == 401
+        )
+
+        # Old password fails, new password succeeds.
+        assert (
+            client.post(
+                "/api/v1/auth/login/email",
+                json={"email": "resetme@example.com", "password": "OldPassword123!"},
+            ).status_code
+            == 401
+        )
+        new_login = client.post(
+            "/api/v1/auth/login/email",
+            json={"email": "resetme@example.com", "password": "NewPassword456!"},
+        )
+        assert new_login.status_code == 200
+
+        # Audit log records action without storing plaintext password.
+        audit = session.query(AdminAuditLog).filter_by(action="reset_password").first()
+        assert audit is not None
+        assert audit.target_id == str(target.id)
+        assert "NewPassword456!" not in str(audit.detail)
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_admin_reset_password_validation_and_guards(session) -> None:
+    client = _client(session)
+    try:
+        headers = _headers(session)
+        phone_only = User(phone="13900001111", role="member", plan="free")
+        deleted_user = User(
+            email="gone@example.com",
+            role="member",
+            plan="free",
+            status="deleted",
+        )
+        session.add_all([phone_only, deleted_user])
+        session.commit()
+        session.refresh(phone_only)
+        session.refresh(deleted_user)
+
+        # Phone-only user cannot set email login password.
+        resp_phone = client.post(
+            f"/api/v1/admin/users/{phone_only.id}/reset-password",
+            json={"password": "NewPassword456!"},
+            headers=headers,
+        )
+        assert resp_phone.status_code == 400
+
+        # Deleted user cannot reset password.
+        resp_deleted = client.post(
+            f"/api/v1/admin/users/{deleted_user.id}/reset-password",
+            json={"password": "NewPassword456!"},
+            headers=headers,
+        )
+        assert resp_deleted.status_code == 400
+
+        # Blank password rejected.
+        email_user = User(
+            email="valid@example.com",
+            password_hash=hash_password("OldPassword123!"),
+            role="member",
+            plan="free",
+            email_verified_at=datetime.now(UTC),
+        )
+        session.add(email_user)
+        session.commit()
+        session.refresh(email_user)
+
+        resp_blank = client.post(
+            f"/api/v1/admin/users/{email_user.id}/reset-password",
+            json={"password": "        "},
+            headers=headers,
+        )
+        assert resp_blank.status_code == 400
+
+        # Too-short password rejected by validation.
+        resp_short = client.post(
+            f"/api/v1/admin/users/{email_user.id}/reset-password",
+            json={"password": "short"},
+            headers=headers,
+        )
+        assert resp_short.status_code == 422
+
+        # Missing user returns 404.
+        resp_missing = client.post(
+            "/api/v1/admin/users/999999/reset-password",
+            json={"password": "NewPassword456!"},
+            headers=headers,
+        )
+        assert resp_missing.status_code == 404
+
+        # Non-admin returns 403.
+        member_headers = _headers(session, role="member")
+        resp_forbidden = client.post(
+            f"/api/v1/admin/users/{email_user.id}/reset-password",
+            json={"password": "NewPassword456!"},
+            headers=member_headers,
+        )
+        assert resp_forbidden.status_code == 403
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_admin_can_delete_user_and_clean_workspace_preserving_audit_records(session) -> None:
+    client = _client(session)
+    try:
+        headers = _headers(session)
+        now = datetime.now(UTC)
+        target = User(
+            phone="13811112222",
+            email="remove@example.com",
+            password_hash=hash_password("StrongPass123!"),
+            role="member",
+            plan="member",
+            email_verified_at=now,
+        )
+        session.add(target)
+        session.commit()
+        session.refresh(target)
+        target_id = target.id
+        target_token = create_access_token(target)
+
+        # Populate personal workspace rows + financial/audit rows.
+        acceptance = PortfolioPrivacyAcceptance(
+            id="acc-1",
+            user_id=target_id,
+            policy_version="v1",
+            policy_sha256="a" * 64,
+            policy_snapshot={"text": "ok"},
+            accepted_at=now,
+        )
+        session.add(acceptance)
+        session.flush()
+        session.add(
+            PortfolioAccount(
+                id="pa-1",
+                user_id=target_id,
+                name="主账户",
+                currency="CNY",
+                privacy_acceptance_id="acc-1",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        session.add(WatchlistItem(user_id=target_id, code="510300"))
+        session.add(
+            UserNotification(
+                user_id=target_id,
+                type="price",
+                code="510300",
+                title="提醒",
+                body="测试",
+                dedupe_key="k1",
+            )
+        )
+        session.add(
+            DevicePushToken(
+                user_id=target_id,
+                device_id="dev-1",
+                platform="ios",
+                push_token="tok-1",
+            )
+        )
+        raw_refresh = "r" * 40
+        session.add(
+            RefreshToken(
+                user_id=target_id,
+                token_hash=hash_refresh_token(raw_refresh),
+                expires_at=now + timedelta(days=30),
+            )
+        )
+        order = PaymentOrder(
+            order_no="SO-DEL-001",
+            platform="manual",
+            buyer_email="remove@example.com",
+            user_id=target_id,
+            product="member-365",
+            amount=199,
+            status="delivered",
+        )
+        session.add(order)
+        session.flush()
+        code = RedeemCode(
+            code="SLDELETE0001",
+            plan="member",
+            duration_days=365,
+            bound_user_id=target_id,
+            redeemed_by=target_id,
+            order_id=order.id,
+            status="redeemed",
+        )
+        run = BacktestRun(
+            user_id=target_id,
+            code="510300",
+            strategy="dual-ma",
+            params={},
+            initial_cash=100000,
+            status="success",
+            metrics={},
+            result={},
+        )
+        session.add_all([code, run])
+        session.commit()
+
+        resp = client.delete(f"/api/v1/admin/users/{target_id}", headers=headers)
+        assert resp.status_code == 200
+        assert resp.json() == {"user_id": target_id, "deleted": True}
+
+        # User is gone from DB and admin list; old tokens are rejected.
+        assert session.get(User, target_id) is None
+        assert (
+            client.get(
+                "/api/v1/me", headers={"Authorization": f"Bearer {target_token}"}
+            ).status_code
+            == 401
+        )
+        assert (
+            client.post("/api/v1/auth/refresh", json={"refresh_token": raw_refresh}).status_code
+            == 401
+        )
+        listed = client.get("/api/v1/admin/users?q=remove@example.com", headers=headers).json()
+        assert listed["total"] == 0
+
+        # Personal workspace rows deleted.
+        assert session.query(WatchlistItem).filter_by(user_id=target_id).count() == 0
+        assert session.query(UserNotification).filter_by(user_id=target_id).count() == 0
+        assert session.query(DevicePushToken).filter_by(user_id=target_id).count() == 0
+        assert session.query(RefreshToken).filter_by(user_id=target_id).count() == 0
+        assert session.query(PortfolioAccount).filter_by(user_id=target_id).count() == 0
+        assert session.query(PortfolioPrivacyAcceptance).filter_by(user_id=target_id).count() == 0
+
+        # Financial and backtest rows preserved with detached user_id.
+        session.expire_all()
+        saved_order = session.get(PaymentOrder, order.id)
+        assert saved_order is not None and saved_order.user_id is None
+        saved_code = session.get(RedeemCode, "SLDELETE0001")
+        assert (
+            saved_code is not None
+            and saved_code.bound_user_id is None
+            and saved_code.redeemed_by is None
+        )
+        saved_run = session.get(BacktestRun, run.id)
+        assert saved_run is not None and saved_run.user_id is None
+
+        # Audit log recorded.
+        audit = session.query(AdminAuditLog).filter_by(action="delete_user").first()
+        assert audit is not None
+        assert audit.target_id == str(target_id)
+        assert audit.detail["email"] == "remove@example.com"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_admin_delete_user_guards(session) -> None:
+    client = _client(session)
+    try:
+        now = datetime.now(UTC)
+        admin1 = User(
+            phone="13500000001",
+            email="a1@example.com",
+            role="admin",
+            plan="member",
+            email_verified_at=now,
+        )
+        admin2 = User(
+            phone="13500000002",
+            email="a2@example.com",
+            role="admin",
+            plan="member",
+            email_verified_at=now,
+        )
+        member = User(
+            phone="13500000003",
+            email="m1@example.com",
+            role="member",
+            plan="free",
+            email_verified_at=now,
+        )
+        session.add_all([admin1, admin2, member])
+        session.commit()
+        session.refresh(admin1)
+        session.refresh(admin2)
+        session.refresh(member)
+
+        admin_headers = {"Authorization": f"Bearer {create_access_token(admin1)}"}
+        member_headers = {"Authorization": f"Bearer {create_access_token(member)}"}
+
+        # Cannot delete self.
+        assert (
+            client.delete(
+                f"/api/v1/admin/users/{admin1.id}", headers=admin_headers
+            ).status_code
+            == 400
+        )
+        # Cannot delete another admin.
+        assert (
+            client.delete(
+                f"/api/v1/admin/users/{admin2.id}", headers=admin_headers
+            ).status_code
+            == 400
+        )
+        # Non-existent user returns 404.
+        assert client.delete("/api/v1/admin/users/999999", headers=admin_headers).status_code == 404
+        # Non-admin cannot delete users.
+        assert (
+            client.delete(
+                f"/api/v1/admin/users/{member.id}", headers=member_headers
+            ).status_code
+            == 403
+        )
     finally:
         app.dependency_overrides.clear()

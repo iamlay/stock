@@ -40,6 +40,9 @@ const ACTION_LABELS: Record<string, string> = {
   export_codes: "导出兑换码",
   create_order: "登记订单",
   refund_order: "订单退款",
+  update_user: "更新用户",
+  reset_password: "重置密码",
+  delete_user: "移除用户",
 };
 
 const PAGE_SIZE = 10;

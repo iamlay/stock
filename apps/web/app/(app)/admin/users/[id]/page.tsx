@@ -4,6 +4,10 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import {
+  AdminDeleteUserModal,
+  AdminResetPasswordModal,
+} from "@/components/admin-user-modals";
 import { EquityCurve } from "@/components/equity-curve";
 import {
   adminGetUserDetail,
@@ -11,6 +15,7 @@ import {
   adminUserBacktests,
   adminUserCodes,
   adminUserOrders,
+  clearToken,
   fetchMe,
   getToken,
   type AdminBacktestDetail,
@@ -82,6 +87,10 @@ export default function AdminUserDetailPage() {
   const [backtestsPage, setBacktestsPage] = useState(1);
   const [runDetail, setRunDetail] = useState<AdminBacktestDetail | null>(null);
   const [runLoading, setRunLoading] = useState(false);
+  const [currentAdminId, setCurrentAdminId] = useState<number | null>(null);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +111,7 @@ export default function AdminUserDetailPage() {
           setForbidden(true);
           return;
         }
+        setCurrentAdminId(profile.id);
         const detail = await adminGetUserDetail(id);
         setData(detail);
         setOrders(detail.orders);
@@ -184,22 +194,67 @@ export default function AdminUserDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <Link href="/admin/users" className="text-xs text-muted hover:text-ink">
-          ← 返回用户列表
-        </Link>
-        <h1 className="mt-2 break-all font-serif text-3xl text-ink">
-          {user.email ?? user.phone ?? `用户 #${user.id}`}
-        </h1>
-        <p className="mt-1 text-sm text-muted">用户 #{user.id} 的订单、兑换码与回测记录</p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <Link href="/admin/users" className="text-xs text-muted hover:text-ink">
+            ← 返回用户列表
+          </Link>
+          <h1 className="mt-2 break-all font-serif text-3xl text-ink">
+            {user.email ?? user.phone ?? `用户 #${user.id}`}
+          </h1>
+          <p className="mt-1 text-sm text-muted">用户 #{user.id} 的订单、兑换码与回测记录</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={!user.email || user.status === "deleted"}
+            title={
+              user.status === "deleted"
+                ? "已注销用户不可重置密码"
+                : !user.email
+                  ? "该用户未绑定邮箱，无法设置密码"
+                  : undefined
+            }
+            onClick={() => {
+              setError(null);
+              setMessage(null);
+              setResetOpen(true);
+            }}
+            className="rounded-sm border border-line bg-surface px-3 py-1.5 text-xs text-ink hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            重置密码
+          </button>
+          <button
+            type="button"
+            disabled={user.role === "admin" || user.id === currentAdminId}
+            title={
+              user.id === currentAdminId
+                ? "不能移除自己"
+                : user.role === "admin"
+                  ? "不能移除管理员账号"
+                  : undefined
+            }
+            onClick={() => {
+              setError(null);
+              setMessage(null);
+              setDeleteOpen(true);
+            }}
+            className="rounded-sm border border-loss/40 bg-surface px-3 py-1.5 text-xs text-loss hover:bg-loss-soft disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            移除用户
+          </button>
+        </div>
       </div>
+
+      {message ? <p className="text-xs text-jade-deep">{message}</p> : null}
+      {error ? <p className="text-xs text-loss">{error}</p> : null}
 
       <section className="grid gap-3 sm:grid-cols-4">
         {[
           ["角色", user.role === "admin" ? "管理员" : "用户"],
           ["套餐", user.plan === "member" ? "会员" : "免费"],
           ["到期", user.plan === "member" ? fmtDate(user.plan_expires_at) : "—"],
-          ["状态", user.status === "banned" ? "已封禁" : "正常"],
+          ["状态", user.status === "banned" ? "已封禁" : user.status === "deleted" ? "已注销" : "正常"],
         ].map(([label, value]) => (
           <div key={label} className="card p-4">
             <p className="text-xs text-muted">{label}</p>
@@ -467,6 +522,33 @@ export default function AdminUserDetailPage() {
             ) : null}
           </div>
         </div>
+      ) : null}
+
+      {resetOpen ? (
+        <AdminResetPasswordModal
+          user={user}
+          onClose={() => setResetOpen(false)}
+          onSuccess={async (result) => {
+            setResetOpen(false);
+            if (result.user_id === currentAdminId) {
+              await clearToken();
+              router.replace("/login");
+              return;
+            }
+            setMessage(`已为 ${result.email} 重置密码，该用户需使用新密码重新登录`);
+          }}
+        />
+      ) : null}
+
+      {deleteOpen ? (
+        <AdminDeleteUserModal
+          user={user}
+          onClose={() => setDeleteOpen(false)}
+          onSuccess={() => {
+            setDeleteOpen(false);
+            router.replace("/admin/users");
+          }}
+        />
       ) : null}
     </div>
   );

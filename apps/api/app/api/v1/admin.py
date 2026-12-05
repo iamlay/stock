@@ -8,20 +8,35 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.db.models import (
     AdminAuditLog,
     BacktestRun,
+    DevicePushToken,
+    DividendEntitlement,
+    DividendEventVersion,
+    DividendReceipt,
+    DividendSourceObservation,
     InviteCode,
     InviteUsage,
     PaymentOrder,
+    PortfolioAccount,
+    PortfolioAuditEvent,
+    PortfolioDeletion,
+    PortfolioEntry,
+    PortfolioPrivacyAcceptance,
+    PortfolioReviewRange,
     RedeemCode,
+    RefreshToken,
+    StockWatchlist,
     User,
+    UserNotification,
+    WatchlistItem,
 )
-from app.security import get_current_admin
+from app.security import get_current_admin, hash_password
 from app.services.invites import expire_invites, generate_invites
 from app.services.membership import TRIAL_DAYS, activate_membership, new_code
 
@@ -162,6 +177,21 @@ class AdminUserUpdate(BaseModel):
     status: Literal["active", "banned"] | None = None
     plan: Literal["free", "member"] | None = None
     days: int | None = Field(default=None, ge=1, le=3650)
+
+
+class AdminResetPasswordRequest(BaseModel):
+    password: str = Field(min_length=8, max_length=128)
+
+
+class AdminResetPasswordResponse(BaseModel):
+    user_id: int
+    email: str
+    reset: bool
+
+
+class AdminDeleteUserResponse(BaseModel):
+    user_id: int
+    deleted: bool
 
 
 class BacktestSummary(BaseModel):
@@ -694,6 +724,161 @@ def update_user(
         },
     )
     return _admin_user_out(user)
+
+
+@router.post(
+    "/users/{user_id}/reset-password",
+    response_model=AdminResetPasswordResponse,
+    summary="管理员手动重置用户密码",
+)
+def reset_user_password(
+    user_id: int,
+    payload: AdminResetPasswordRequest,
+    request: Request,
+    session: Annotated[Session, Depends(get_session)],
+    admin: Annotated[User, Depends(get_current_admin)],
+) -> AdminResetPasswordResponse:
+    if not payload.password.strip():
+        raise HTTPException(status_code=400, detail="密码不能为空白字符")
+
+    user = session.scalar(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if user is None:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    if user.status == "deleted":
+        raise HTTPException(status_code=400, detail="已注销用户不可重置密码")
+    if not user.email:
+        raise HTTPException(status_code=400, detail="该用户未绑定邮箱，无法设置登录密码")
+
+    now = datetime.now(UTC)
+    user.password_hash = hash_password(payload.password)
+    user.token_version += 1
+    active_tokens = session.scalars(
+        select(RefreshToken).where(
+            RefreshToken.user_id == user.id,
+            RefreshToken.revoked_at.is_(None),
+        )
+    ).all()
+    for item in active_tokens:
+        item.revoked_at = now
+    session.commit()
+
+    _audit(
+        session,
+        admin,
+        request,
+        action="reset_password",
+        target_type="user",
+        target_id=str(user.id),
+        detail={
+            "email": user.email,
+            "revoked_refresh_tokens": len(active_tokens),
+        },
+    )
+    return AdminResetPasswordResponse(user_id=user.id, email=user.email, reset=True)
+
+
+@router.delete(
+    "/users/{user_id}",
+    response_model=AdminDeleteUserResponse,
+    summary="移除用户",
+)
+def delete_user(
+    user_id: int,
+    request: Request,
+    session: Annotated[Session, Depends(get_session)],
+    admin: Annotated[User, Depends(get_current_admin)],
+) -> AdminDeleteUserResponse:
+    user = session.scalar(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if user is None:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    if user.id == admin.id:
+        raise HTTPException(status_code=400, detail="不能移除自己")
+    if user.role == "admin":
+        raise HTTPException(status_code=400, detail="不能移除管理员账号")
+
+    user_detail = {
+        "email": user.email,
+        "phone": user.phone,
+        "role": user.role,
+        "plan": user.plan,
+        "status": user.status,
+    }
+
+    # Explicitly delete personal workspace rows in FK order (consistent on PostgreSQL & SQLite).
+    session.execute(delete(DividendReceipt).where(DividendReceipt.user_id == user.id))
+    session.execute(delete(DividendEntitlement).where(DividendEntitlement.user_id == user.id))
+    session.execute(delete(PortfolioReviewRange).where(PortfolioReviewRange.user_id == user.id))
+    session.execute(
+        update(PortfolioEntry)
+        .where(PortfolioEntry.user_id == user.id, PortfolioEntry.reverses_id.is_not(None))
+        .values(reverses_id=None)
+    )
+    session.execute(delete(PortfolioEntry).where(PortfolioEntry.user_id == user.id))
+    session.execute(delete(PortfolioAuditEvent).where(PortfolioAuditEvent.user_id == user.id))
+    session.execute(delete(PortfolioAccount).where(PortfolioAccount.user_id == user.id))
+    session.execute(
+        delete(PortfolioPrivacyAcceptance).where(PortfolioPrivacyAcceptance.user_id == user.id)
+    )
+    session.execute(delete(PortfolioDeletion).where(PortfolioDeletion.user_id == user.id))
+    session.execute(delete(WatchlistItem).where(WatchlistItem.user_id == user.id))
+    session.execute(delete(StockWatchlist).where(StockWatchlist.user_id == user.id))
+    session.execute(delete(UserNotification).where(UserNotification.user_id == user.id))
+    session.execute(delete(DevicePushToken).where(DevicePushToken.user_id == user.id))
+    session.execute(delete(RefreshToken).where(RefreshToken.user_id == user.id))
+
+    # Explicitly detach SET NULL audit / financial references before removing the user row.
+    session.execute(
+        update(PaymentOrder).where(PaymentOrder.user_id == user.id).values(user_id=None)
+    )
+    session.execute(
+        update(RedeemCode).where(RedeemCode.bound_user_id == user.id).values(bound_user_id=None)
+    )
+    session.execute(
+        update(RedeemCode).where(RedeemCode.redeemed_by == user.id).values(redeemed_by=None)
+    )
+    session.execute(
+        update(InviteUsage).where(InviteUsage.user_id == user.id).values(user_id=None)
+    )
+    session.execute(
+        update(AdminAuditLog).where(AdminAuditLog.user_id == user.id).values(user_id=None)
+    )
+    session.execute(
+        update(BacktestRun).where(BacktestRun.user_id == user.id).values(user_id=None)
+    )
+    session.execute(
+        update(DividendSourceObservation)
+        .where(DividendSourceObservation.reviewed_by == user.id)
+        .values(reviewed_by=None)
+    )
+    session.execute(
+        update(DividendEventVersion)
+        .where(DividendEventVersion.reviewed_by == user.id)
+        .values(reviewed_by=None)
+    )
+
+    session.delete(user)
+    session.commit()
+
+    _audit(
+        session,
+        admin,
+        request,
+        action="delete_user",
+        target_type="user",
+        target_id=str(user_id),
+        detail=user_detail,
+    )
+    return AdminDeleteUserResponse(user_id=user_id, deleted=True)
 
 
 def _order_conditions(user: User):

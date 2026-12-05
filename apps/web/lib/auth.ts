@@ -713,6 +713,27 @@ export async function adminUpdateUser(
   });
 }
 
+export async function adminResetUserPassword(
+  id: number,
+  password: string,
+): Promise<{ user_id: number; email: string; reset: boolean }> {
+  return request<{ user_id: number; email: string; reset: boolean }>(
+    `/api/v1/admin/users/${id}/reset-password`,
+    {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    },
+  );
+}
+
+export async function adminDeleteUser(
+  id: number,
+): Promise<{ user_id: number; deleted: boolean }> {
+  return request<{ user_id: number; deleted: boolean }>(`/api/v1/admin/users/${id}`, {
+    method: "DELETE",
+  });
+}
+
 export async function adminGetUserDetail(id: number): Promise<AdminUserDetail> {
   return request<AdminUserDetail>(`/api/v1/admin/users/${id}`);
 }
