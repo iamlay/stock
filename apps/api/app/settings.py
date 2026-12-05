@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     otp_secret: str = "dev-only-change-me-please-32-bytes-min"
     auth_dev_mode: bool = True
     sms_provider: str = "none"
+    spug_sms_url: str = ""
     registration_invite_code: str = ""
     registration_invite_required: bool = False
     smtp_host: str = ""
@@ -82,6 +83,13 @@ class Settings(BaseSettings):
             return bool(self.resend_api_key and self.from_address)
         if provider == "brevo":
             return bool(self.brevo_api_key and self.from_address)
+        return False
+
+    @property
+    def sms_configured(self) -> bool:
+        provider = self.sms_provider.strip().lower()
+        if provider == "spug":
+            return bool(self.spug_sms_url.strip())
         return False
 
     @property

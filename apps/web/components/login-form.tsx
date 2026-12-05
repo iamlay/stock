@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { emailLogin, login, registerEmail, sendSms } from "@/lib/auth";
 import { safeReturnPath, withReturnPath } from "@/lib/return-path";
@@ -22,22 +22,35 @@ export function LoginForm({ next }: { next?: string }) {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [devCode, setDevCode] = useState<string | null>(null);
+  const [smsNotice, setSmsNotice] = useState<string | null>(null);
+  const [cooldown, setCooldown] = useState(0);
   const [sending, setSending] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setTimeout(() => setCooldown((value) => Math.max(0, value - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [cooldown]);
 
   async function onSend() {
     if (!/^1[3-9]\d{9}$/.test(phone)) {
       setError("请输入 11 位手机号");
       return;
     }
+    if (cooldown > 0) return;
     setError(null);
+    setSmsNotice(null);
     setSending(true);
     try {
       const result = await sendSms(phone);
+      setCooldown(60);
       if (result.dev_code) {
         setDevCode(result.dev_code);
         setCode(result.dev_code);
+      } else {
+        setSmsNotice("验证码已发送，5 分钟内有效。");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "验证码发送失败");
@@ -259,17 +272,20 @@ export function LoginForm({ next }: { next?: string }) {
                 <button
                   type="button"
                   onClick={onSend}
-                  disabled={sending}
+                  disabled={sending || cooldown > 0}
                   className="shrink-0 rounded-sm border border-line bg-surface px-3 text-xs text-ink-soft hover:border-ink disabled:opacity-50"
                 >
-                  {sending ? "发送中…" : "获取验证码"}
+                  {sending ? "发送中…" : cooldown > 0 ? `${cooldown}s 后重发` : "获取验证码"}
                 </button>
               </div>
+              {smsNotice ? (
+                <p className="mt-2 text-xs text-jade-deep">{smsNotice}</p>
+              ) : null}
               {devCode ? (
                 <p className="mt-2 text-xs text-jade-deep">开发模式验证码：{devCode}</p>
               ) : null}
               <p className="mt-2 text-xs leading-6 text-muted">
-                手机号登录保留，接入短信服务商前生产环境不可用；日常请使用邮箱登录。
+                使用 11 位中国大陆手机号接收 6 位短信验证码登录，验证码 5 分钟内有效。
               </p>
             </div>
           </>

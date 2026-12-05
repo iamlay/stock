@@ -32,6 +32,7 @@ def create_app() -> FastAPI:
             "service": "stocklab-api",
             "version": settings.version,
             "email_configured": settings.email_configured,
+            "sms_configured": settings.sms_configured,
         }
 
     return app

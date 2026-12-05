@@ -60,6 +60,7 @@ from app.services.membership import (
     start_trial,
 )
 from app.services.rate_limit import check_rate_limit, client_ip, rate_limit_key
+from app.services.sms import SmsNotConfigured, SmsSendError, send_sms_verification_code
 from app.settings import settings
 
 router = APIRouter(tags=["auth"])
@@ -281,21 +282,43 @@ def send_sms_code(
     request: Request,
     session: Annotated[Session, Depends(get_session)],
 ) -> SmsResponse:
-    """Dev mode returns the code; production requires a configured SMS provider."""
+    """Dev mode returns the code; production dispatches through the configured SMS provider."""
+    check_rate_limit(
+        session,
+        key=rate_limit_key("sms_phone_cooldown", payload.phone),
+        limit=1,
+        window_seconds=60,
+        message="请求过于频繁，请 60 秒后再试",
+    )
     check_rate_limit(
         session,
         key=rate_limit_key("sms_phone", payload.phone),
         limit=5,
         window_seconds=3600,
-        message="验证码发送过于频繁",
+        message="该手机号验证码发送过于频繁，请稍后再试",
     )
-    if not settings.auth_dev_mode and settings.sms_provider == "none":
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="SMS provider is not configured",
-        )
+    check_rate_limit(
+        session,
+        key=rate_limit_key("sms_ip", client_ip(request)),
+        limit=15,
+        window_seconds=3600,
+        message="验证码发送过于频繁，请稍后再试",
+    )
 
     code = generate_code(payload.phone)
+    try:
+        send_sms_verification_code(payload.phone, code, ttl_minutes=5)
+    except SmsNotConfigured as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="短信服务未配置",
+        ) from exc
+    except SmsSendError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+
     return SmsResponse(
         sent=True,
         expires_in=300,
