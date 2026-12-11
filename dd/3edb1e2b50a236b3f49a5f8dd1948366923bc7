@@ -1,0 +1,46 @@
+apps/api/alembic/versions/b2c3d4e5f6a7_apple_subscriptions.py
+  h_523b24c2ba7179 1-66
+apps/api/app/api/v1/auth.py
+  h_523b24c2ba7179 16,48,119,220,821
+apps/api/app/api/v1/billing.py
+  h_523b24c2ba7179 16,18,21,24,26,28,76-78,310,316-321,328,330-332,336-351,360,378-380,400-418,420-583,585-588,590,593
+apps/api/app/api/v1/mobile.py
+  h_523b24c2ba7179 11,29-30,62-65
+apps/api/app/api/v1/plans.py
+  h_523b24c2ba7179 18-20,23,33-40,45-46,48,51-75,79-80,82-83,85-92,96-145,164,166-192,197-199,202
+apps/api/app/db/models.py
+  h_523b24c2ba7179 903-931
+apps/api/app/services/apple_iap.py
+  h_523b24c2ba7179 4,6,15-17,20-21,27-30,37-39,42,44-61,65-103,167-168,170,174-182,185-188,194-196,199,201-202,207-358,363-364,383-387,393-406,412-414,427-432
+apps/api/app/settings.py
+  h_523b24c2ba7179 35-44
+apps/api/tests/test_api.py
+  h_523b24c2ba7179 35-57
+apps/api/tests/test_apple_iap.py
+  h_523b24c2ba7179 10,14,45-56,60,67-68,70-72,82,92,94-96,104-105,108-115,134,153,155-156,171-461,468,505-506,516-517,525-528,530-531
+apps/api/tests/test_billing.py
+  h_523b24c2ba7179 58,66-67,128-185
+apps/api/tests/test_mobile_foundation.py
+  h_523b24c2ba7179 304-311,315-321
+apps/web/components/membership-plans.tsx
+  h_523b24c2ba7179 1-2,4,7-12,21-26,32-36,38,40,50-51,53,55-136
+apps/web/components/membership-summary.tsx
+  h_523b24c2ba7179 4,19-21,25-34
+apps/web/lib/plans.ts
+  h_523b24c2ba7179 10-13,32-35,41-48
+apps/web/tests/plans.test.ts
+  h_523b24c2ba7179 4-10,24-37
+docs/openapi-v1.json
+  h_523b24c2ba7179 109-126,158-195,807-1123,1134-1144,1174-1175,1214-1224,1234-1238,1258-1268,4722-4732,4738-4742,4758-4768,4780-4784,7602-7612,8115-8213,9721-9765,10133-10189,10599
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dd3edb1e2b50a236b3f49a5f8dd1948366923bc7",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
