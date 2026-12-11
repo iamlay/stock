@@ -106,6 +106,24 @@
         "title": "AdminCodePage",
         "type": "object"
       },
+      "AdminDeleteUserResponse": {
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "deleted"
+        ],
+        "title": "AdminDeleteUserResponse",
+        "type": "object"
+      },
       "AdminOrderPage": {
         "properties": {
           "items": {
@@ -135,6 +153,44 @@
           "page_size"
         ],
         "title": "AdminOrderPage",
+        "type": "object"
+      },
+      "AdminResetPasswordRequest": {
+        "properties": {
+          "password": {
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "AdminResetPasswordRequest",
+        "type": "object"
+      },
+      "AdminResetPasswordResponse": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "reset": {
+            "title": "Reset",
+            "type": "boolean"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "reset"
+        ],
+        "title": "AdminResetPasswordResponse",
         "type": "object"
       },
       "AdminStockList": {
@@ -748,6 +804,323 @@
         "title": "AnnualFinancialOut",
         "type": "object"
       },
+      "ApnsDeviceDispatchOut": {
+        "properties": {
+          "device_id": {
+            "title": "Device Id",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "invalid_token": {
+            "default": false,
+            "title": "Invalid Token",
+            "type": "boolean"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Code"
+          },
+          "token_prefix": {
+            "title": "Token Prefix",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "environment",
+          "token_prefix",
+          "ok"
+        ],
+        "title": "ApnsDeviceDispatchOut",
+        "type": "object"
+      },
+      "ApnsProbeEnvOut": {
+        "properties": {
+          "auth_ok": {
+            "title": "Auth Ok",
+            "type": "boolean"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Code"
+          }
+        },
+        "required": [
+          "environment",
+          "auth_ok"
+        ],
+        "title": "ApnsProbeEnvOut",
+        "type": "object"
+      },
+      "ApnsProbeOut": {
+        "properties": {
+          "bundle_id": {
+            "title": "Bundle Id",
+            "type": "string"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "jwt_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jwt Error"
+          },
+          "jwt_ok": {
+            "title": "Jwt Ok",
+            "type": "boolean"
+          },
+          "key_id_set": {
+            "title": "Key Id Set",
+            "type": "boolean"
+          },
+          "missing_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Fields",
+            "type": "array"
+          },
+          "private_key_set": {
+            "title": "Private Key Set",
+            "type": "boolean"
+          },
+          "registered_ios_devices": {
+            "title": "Registered Ios Devices",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ApnsProbeEnvOut"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "team_id_set": {
+            "title": "Team Id Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configured",
+          "missing_fields",
+          "bundle_id",
+          "team_id_set",
+          "key_id_set",
+          "private_key_set",
+          "jwt_ok",
+          "results",
+          "registered_ios_devices"
+        ],
+        "title": "ApnsProbeOut",
+        "type": "object"
+      },
+      "ApnsProbeRequest": {
+        "properties": {
+          "environments": {
+            "items": {
+              "enum": [
+                "sandbox",
+                "production"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Environments",
+            "type": "array"
+          }
+        },
+        "title": "ApnsProbeRequest",
+        "type": "object"
+      },
+      "ApnsTestPushOut": {
+        "properties": {
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "pruned_invalid": {
+            "title": "Pruned Invalid",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ApnsDeviceDispatchOut"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "integer"
+          },
+          "total_devices": {
+            "title": "Total Devices",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "total_devices",
+          "sent",
+          "failed",
+          "pruned_invalid",
+          "results"
+        ],
+        "title": "ApnsTestPushOut",
+        "type": "object"
+      },
+      "ApnsTestPushRequest": {
+        "properties": {
+          "badge": {
+            "anyOf": [
+              {
+                "maximum": 999.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 1,
+            "title": "Badge"
+          },
+          "body": {
+            "default": "收到这条通知说明 APNs 推送服务正常",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "device_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id"
+          },
+          "prune_invalid": {
+            "default": false,
+            "title": "Prune Invalid",
+            "type": "boolean"
+          },
+          "route": {
+            "default": "/notifications",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Route",
+            "type": "string"
+          },
+          "title": {
+            "default": "StockLab 推送测试",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "title": "ApnsTestPushRequest",
+        "type": "object"
+      },
       "AppConfigOut": {
         "properties": {
           "api_version": {
@@ -756,6 +1129,17 @@
           },
           "apple_member_product_id": {
             "title": "Apple Member Product Id",
+            "type": "string"
+          },
+          "apple_member_product_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Apple Member Product Ids",
+            "type": "array"
+          },
+          "apple_subscription_mode": {
+            "title": "Apple Subscription Mode",
             "type": "string"
           },
           "features": {
@@ -787,6 +1171,8 @@
           "ios_latest_version",
           "maintenance_notice",
           "apple_member_product_id",
+          "apple_member_product_ids",
+          "apple_subscription_mode",
           "ios_member_price_cny",
           "api_version",
           "server_time",
@@ -825,6 +1211,17 @@
       },
       "AppleVerifyOut": {
         "properties": {
+          "auto_renew_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Renew Enabled"
+          },
           "duplicate": {
             "default": false,
             "title": "Duplicate",
@@ -833,6 +1230,11 @@
           "duration_days": {
             "title": "Duration Days",
             "type": "integer"
+          },
+          "is_auto_renewable": {
+            "default": false,
+            "title": "Is Auto Renewable",
+            "type": "boolean"
           },
           "order_no": {
             "title": "Order No",
@@ -852,6 +1254,17 @@
           "product": {
             "title": "Product",
             "type": "string"
+          },
+          "subscription_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Status"
           },
           "transaction_id": {
             "title": "Transaction Id",
@@ -4306,9 +4719,25 @@
             ],
             "title": "Apple Product Id"
           },
+          "badge": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Badge"
+          },
           "billing_note": {
             "readOnly": true,
             "title": "Billing Note",
+            "type": "string"
+          },
+          "billing_period": {
+            "default": "none",
+            "title": "Billing Period",
             "type": "string"
           },
           "duration_days": {
@@ -4326,6 +4755,17 @@
             "title": "Id",
             "type": "string"
           },
+          "ios_billing_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ios Billing Note"
+          },
           "ios_price_cny": {
             "anyOf": [
               {
@@ -4336,6 +4776,11 @@
               }
             ],
             "title": "Ios Price Cny"
+          },
+          "is_auto_renewable": {
+            "default": false,
+            "title": "Is Auto Renewable",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -7154,6 +7599,17 @@
       },
       "UserOut": {
         "properties": {
+          "apple_account_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apple Account Token"
+          },
           "email": {
             "anyOf": [
               {
@@ -7656,6 +8112,105 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/apns/probe": {
+      "post": {
+        "operationId": "probe_apns_api_v1_admin_apns_probe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ApnsProbeRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApnsProbeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "诊断 APNs 推送配置与 Apple 鉴权连通性",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/apns/test-push": {
+      "post": {
+        "operationId": "test_apns_push_api_v1_admin_apns_test_push_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApnsTestPushRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApnsTestPushOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "向指定用户已注册的 iOS 设备发送测试推送",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/audit-logs": {
       "get": {
         "operationId": "audit_logs_api_v1_admin_audit_logs_get",
@@ -9163,6 +9718,51 @@
       }
     },
     "/api/v1/admin/users/{user_id}": {
+      "delete": {
+        "operationId": "delete_user_api_v1_admin_users__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDeleteUserResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "移除用户",
+        "tags": [
+          "admin"
+        ]
+      },
       "get": {
         "operationId": "get_user_detail_api_v1_admin_users__user_id__get",
         "parameters": [
@@ -9525,6 +10125,63 @@
           }
         ],
         "summary": "用户订单",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{user_id}/reset-password": {
+      "post": {
+        "operationId": "reset_user_password_api_v1_admin_users__user_id__reset_password_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminResetPasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminResetPasswordResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "管理员手动重置用户密码",
         "tags": [
           "admin"
         ]
@@ -9939,7 +10596,7 @@
     },
     "/api/v1/auth/sms-code": {
       "post": {
-        "description": "Dev mode returns the code; production requires a configured SMS provider.",
+        "description": "Dev mode returns the code; production dispatches through the configured SMS provider.",
         "operationId": "send_sms_code_api_v1_auth_sms_code_post",
         "requestBody": {
           "content": {

@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.api.v1.plans import apple_product_ids
 from app.db import get_session
 from app.db.models import DevicePushToken, User
 from app.security import get_current_user
@@ -25,6 +26,8 @@ class AppConfigOut(BaseModel):
     ios_latest_version: str
     maintenance_notice: str
     apple_member_product_id: str
+    apple_member_product_ids: list[str]
+    apple_subscription_mode: str
     ios_member_price_cny: float
     api_version: str
     server_time: str
@@ -56,8 +59,10 @@ def get_app_config() -> AppConfigOut:
         ios_min_version=settings.ios_min_version,
         ios_latest_version=settings.ios_latest_version,
         maintenance_notice=settings.ios_maintenance_notice,
-        apple_member_product_id=settings.ios_member_product_id,
-        ios_member_price_cny=settings.ios_member_price_cny,
+        apple_member_product_id=settings.ios_member_monthly_product_id,
+        apple_member_product_ids=apple_product_ids(),
+        apple_subscription_mode=settings.ios_subscription_mode,
+        ios_member_price_cny=settings.ios_member_monthly_price_cny,
         api_version=settings.version,
         server_time=datetime.now(UTC).isoformat(),
         features=AppFeatureFlags(show_redeem_entry=settings.ios_show_redeem_entry),

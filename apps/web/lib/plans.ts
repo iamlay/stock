@@ -7,6 +7,10 @@ export type MembershipPlan = {
   purchasable: boolean;
   purchase_channel: string;
   billing_note: string;
+  billing_period?: string;
+  badge?: string | null;
+  is_auto_renewable?: boolean;
+  ios_billing_note?: string | null;
 };
 
 // Reject outdated/incomplete responses rather than rendering a stale price or trial offer.
@@ -25,8 +29,20 @@ export function parseMembershipPlans(value: unknown): MembershipPlan[] | null {
   return value;
 }
 
+export function formatYuan(amount: number): string {
+  return Number.isInteger(amount) ? `¥${amount}` : `¥${amount.toFixed(2)}`;
+}
+
 export function planPrice(plan: MembershipPlan): string {
   return `¥${plan.price_cny === 0 ? "0" : plan.price_cny.toFixed(2)}${
     plan.duration_days > 0 ? `/${plan.duration_days} 天` : ""
   }`;
+}
+
+export function planMonthlyEquivalent(plan: MembershipPlan): string | null {
+  if (!plan.purchasable || plan.duration_days <= 31) return null;
+  const months = plan.billing_period === "yearly" || plan.duration_days >= 360
+    ? 12
+    : Math.max(1, Math.round(plan.duration_days / 30));
+  return `折合 ¥${(plan.price_cny / months).toFixed(2)}/月`;
 }

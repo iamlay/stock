@@ -13,15 +13,19 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.v1.plans import LEGACY_PLANS, PLANS
+from app.api.v1.plans import PLAN_BY_ID, PLANS
 from app.db import get_session
-from app.db.models import PaymentOrder, User
+from app.db.models import AdminAuditLog, AppleSubscription, PaymentOrder, User
 from app.security import get_current_user
 from app.services.apple_iap import (
+    AppleIAPConflictError,
     AppleIAPError,
     decode_apple_jws,
+    parse_renewal_jws,
     parse_transaction_jws,
+    resolve_user_for_apple_event,
     revoke_apple_order,
+    sync_apple_subscription,
 )
 from app.services.membership import activate_membership
 from app.services.rate_limit import check_rate_limit, rate_limit_key
@@ -30,7 +34,6 @@ from app.settings import settings
 
 router = APIRouter(prefix="/billing", tags=["billing"])
 
-PLAN_BY_ID = {plan.id: plan for plan in [*PLANS, *LEGACY_PLANS]}
 PAYMENT_TYPES = {"alipay", "wxpay", "qqpay"}
 
 
@@ -70,6 +73,9 @@ class AppleVerifyOut(BaseModel):
     product: str
     duration_days: int
     plan_expires_at: str | None
+    is_auto_renewable: bool = False
+    subscription_status: str | None = None
+    auto_renew_enabled: bool | None = None
 
 
 class AppleNotificationIn(BaseModel):
@@ -301,24 +307,48 @@ def verify_apple_purchase(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    plan = PLANS[0]
+    plan = PLAN_BY_ID.get(claims.plan_id) or PLANS[0]
     if existing is not None:
         if existing.user_id != user.id:
             raise HTTPException(status_code=409, detail="该笔 App Store 交易已绑定其他账号")
         if existing.status == "refunded":
             raise HTTPException(status_code=400, detail="该笔 App Store 交易已退款")
+        existing_plan = PLAN_BY_ID.get(existing.product) or plan
+        sub = session.scalar(
+            select(AppleSubscription).where(
+                AppleSubscription.original_transaction_id == claims.original_transaction_id
+            )
+        )
         return AppleVerifyOut(
             verified=True,
             duplicate=True,
             order_no=existing.order_no,
             transaction_id=claims.transaction_id,
             product=existing.product,
-            duration_days=plan.duration_days,
+            duration_days=existing_plan.duration_days,
             plan_expires_at=user.plan_expires_at.isoformat() if user.plan_expires_at else None,
+            is_auto_renewable=claims.is_auto_renewable,
+            subscription_status=sub.status if sub is not None else None,
+            auto_renew_enabled=sub.auto_renew_enabled if sub is not None else None,
         )
 
     now = datetime.now(UTC)
-    activate_membership(session, user, days=plan.duration_days, now=now, source="apple_iap")
+    sub: AppleSubscription | None = None
+    if claims.is_auto_renewable:
+        try:
+            sub = sync_apple_subscription(
+                session,
+                user=user,
+                claims=claims,
+                status="active",
+                now=now,
+            )
+        except AppleIAPConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    else:
+        activate_membership(session, user, days=plan.duration_days, now=now, source="apple_iap")
+
+    amount_value = plan.ios_price_cny if plan.ios_price_cny is not None else plan.price_cny
     order = PaymentOrder(
         order_no=_order_no(),
         platform="apple_iap",
@@ -327,7 +357,7 @@ def verify_apple_purchase(
         buyer_email=user.email,
         buyer_phone=user.phone,
         product=plan.id,
-        amount=Decimal(str(settings.ios_member_price_cny)),
+        amount=Decimal(str(amount_value)),
         status="delivered",
         note=f"{plan.name} (Apple IAP {claims.environment})",
         raw=claims.raw,
@@ -345,6 +375,9 @@ def verify_apple_purchase(
         product=order.product,
         duration_days=plan.duration_days,
         plan_expires_at=user.plan_expires_at.isoformat() if user.plan_expires_at else None,
+        is_auto_renewable=claims.is_auto_renewable,
+        subscription_status=sub.status if sub is not None else None,
+        auto_renew_enabled=sub.auto_renew_enabled if sub is not None else None,
     )
 
 
@@ -364,23 +397,200 @@ def apple_server_notifications(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     notification_type = str(envelope.get("notificationType") or "UNKNOWN").upper()
+    subtype = str(envelope.get("subtype") or "").upper()
+    data = envelope.get("data") if isinstance(envelope.get("data"), dict) else {}
+    signed_tx = data.get("signedTransactionInfo") if isinstance(data, dict) else None
+    signed_renewal = data.get("signedRenewalInfo") if isinstance(data, dict) else None
+
+    tx = None
+    if isinstance(signed_tx, str) and signed_tx:
+        try:
+            tx = parse_transaction_jws(signed_tx)
+        except AppleIAPError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    renewal = None
+    if isinstance(signed_renewal, str) and signed_renewal:
+        try:
+            renewal = parse_renewal_jws(signed_renewal)
+        except AppleIAPError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     handled = False
-    if notification_type in {"REFUND", "REVOKE"}:
-        data = envelope.get("data") or {}
-        signed_tx = data.get("signedTransactionInfo") if isinstance(data, dict) else None
-        if isinstance(signed_tx, str) and signed_tx:
-            try:
-                tx = parse_transaction_jws(signed_tx)
-            except AppleIAPError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            handled = revoke_apple_order(
+    now = datetime.now(UTC)
+
+    if notification_type in {"REFUND", "REVOKE"} and tx is not None:
+        handled = revoke_apple_order(
+            session,
+            transaction_id=tx.transaction_id,
+            original_transaction_id=tx.original_transaction_id,
+            duration_days=tx.duration_days,
+            reason=notification_type,
+            raw_event=envelope,
+            now=now,
+        )
+        session.commit()
+    elif (
+        notification_type in {"SUBSCRIBED", "DID_RENEW", "OFFER_REDEEMED", "RENEWAL_EXTENDED"}
+        and tx is not None
+    ):
+        user = resolve_user_for_apple_event(
+            session,
+            original_transaction_id=tx.original_transaction_id,
+            app_account_token=tx.app_account_token,
+        )
+        if user is not None:
+            auto_renew = (
+                renewal.auto_renew_status == 1
+                if renewal is not None and renewal.auto_renew_status is not None
+                else True
+            )
+            sync_apple_subscription(
                 session,
-                transaction_id=tx.transaction_id,
-                duration_days=PLANS[0].duration_days,
-                reason=notification_type,
+                user=user,
+                claims=tx,
+                status="active",
+                auto_renew_enabled=auto_renew,
+                auto_renew_product_id=renewal.auto_renew_product_id if renewal else None,
                 raw_event=envelope,
+                now=now,
+            )
+            existing_order = session.scalar(
+                select(PaymentOrder).where(
+                    PaymentOrder.platform == "apple_iap",
+                    PaymentOrder.external_order_id == tx.transaction_id,
+                )
+            )
+            if existing_order is None:
+                plan = PLAN_BY_ID.get(tx.plan_id) or PLANS[0]
+                amount_value = (
+                    plan.ios_price_cny if plan.ios_price_cny is not None else plan.price_cny
+                )
+                order = PaymentOrder(
+                    order_no=_order_no(),
+                    platform="apple_iap",
+                    external_order_id=tx.transaction_id,
+                    user_id=user.id,
+                    buyer_email=user.email,
+                    buyer_phone=user.phone,
+                    product=plan.id,
+                    amount=Decimal(str(amount_value)),
+                    status="delivered",
+                    note=f"{plan.name} (Apple {notification_type} {tx.environment})",
+                    raw=tx.raw,
+                    paid_at=now,
+                    delivered_at=now,
+                )
+                session.add(order)
+                session.add(
+                    AdminAuditLog(
+                        user_id=user.id,
+                        action=f"apple_iap_{notification_type.lower()}",
+                        target_type="payment_order",
+                        target_id=order.order_no,
+                        detail={
+                            "transaction_id": tx.transaction_id,
+                            "original_transaction_id": tx.original_transaction_id,
+                            "product": plan.id,
+                            "subtype": subtype,
+                        },
+                    )
+                )
+            session.commit()
+            handled = True
+    elif notification_type == "DID_CHANGE_RENEWAL_STATUS":
+        orig_tx_id = (
+            renewal.original_transaction_id
+            if renewal is not None
+            else (tx.original_transaction_id if tx is not None else "")
+        )
+        if orig_tx_id:
+            sub = session.scalar(
+                select(AppleSubscription)
+                .where(AppleSubscription.original_transaction_id == orig_tx_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if sub is not None:
+                if subtype == "AUTO_RENEW_ENABLED":
+                    sub.auto_renew_enabled = True
+                elif subtype == "AUTO_RENEW_DISABLED":
+                    sub.auto_renew_enabled = False
+                elif renewal is not None and renewal.auto_renew_status is not None:
+                    sub.auto_renew_enabled = renewal.auto_renew_status == 1
+                sub.raw = {**(sub.raw or {}), "last_renewal_status_event": envelope}
+                session.commit()
+                handled = True
+    elif notification_type == "DID_CHANGE_RENEWAL_PREF":
+        orig_tx_id = (
+            renewal.original_transaction_id
+            if renewal is not None
+            else (tx.original_transaction_id if tx is not None else "")
+        )
+        if orig_tx_id:
+            if subtype == "UPGRADE" and tx is not None:
+                user = resolve_user_for_apple_event(
+                    session,
+                    original_transaction_id=tx.original_transaction_id,
+                    app_account_token=tx.app_account_token,
+                )
+                if user is not None:
+                    sync_apple_subscription(
+                        session,
+                        user=user,
+                        claims=tx,
+                        status="active",
+                        auto_renew_product_id=(
+                            renewal.auto_renew_product_id if renewal else tx.product_id
+                        ),
+                        raw_event=envelope,
+                        now=now,
+                    )
+                    session.commit()
+                    handled = True
+            else:
+                sub = session.scalar(
+                    select(AppleSubscription)
+                    .where(AppleSubscription.original_transaction_id == orig_tx_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+                if sub is not None:
+                    if renewal is not None and renewal.auto_renew_product_id:
+                        sub.auto_renew_product_id = renewal.auto_renew_product_id
+                    sub.raw = {**(sub.raw or {}), "last_renewal_pref_event": envelope}
+                    session.commit()
+                    handled = True
+    elif notification_type == "DID_FAIL_TO_RENEW" and tx is not None:
+        sub = session.scalar(
+            select(AppleSubscription)
+            .where(AppleSubscription.original_transaction_id == tx.original_transaction_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if sub is not None:
+            sub.status = "grace_period" if subtype == "GRACE_PERIOD" else "billing_retry"
+            sub.raw = {**(sub.raw or {}), "last_billing_failure": envelope}
+            session.commit()
+            handled = True
+    elif notification_type in {"EXPIRED", "GRACE_PERIOD_EXPIRED"} and tx is not None:
+        user = resolve_user_for_apple_event(
+            session,
+            original_transaction_id=tx.original_transaction_id,
+            app_account_token=tx.app_account_token,
+        )
+        if user is not None:
+            sync_apple_subscription(
+                session,
+                user=user,
+                claims=tx,
+                status="expired",
+                auto_renew_enabled=False,
+                raw_event=envelope,
+                now=now,
             )
             session.commit()
+            handled = True
 
     return AppleNotificationOut(
         received=True,

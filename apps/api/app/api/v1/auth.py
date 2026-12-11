@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.db.models import (
+    AppleSubscription,
     DevicePushToken,
     DividendEntitlement,
     DividendReceipt,
@@ -44,6 +45,7 @@ from app.security import (
     verify_code,
     verify_password,
 )
+from app.services.apple_iap import apple_account_token_for_user
 from app.services.email import (
     EmailNotConfigured,
     EmailSendError,
@@ -114,6 +116,7 @@ class UserOut(BaseModel):
     plan_expires_at: str | None
     is_member: bool
     entitlements: dict
+    apple_account_token: str | None = None
 
 
 class TokenResponse(BaseModel):
@@ -214,6 +217,7 @@ def _user_out(user: User) -> UserOut:
         plan_expires_at=entitlements_for(user)["expires_at"],
         is_member=is_member(user),
         entitlements=entitlements_for(user),
+        apple_account_token=apple_account_token_for_user(user.id),
     )
 
 
@@ -814,6 +818,7 @@ def delete_me(
     session.execute(delete(WatchlistItem).where(WatchlistItem.user_id == user.id))
     session.execute(delete(StockWatchlist).where(StockWatchlist.user_id == user.id))
     session.execute(delete(UserNotification).where(UserNotification.user_id == user.id))
+    session.execute(delete(AppleSubscription).where(AppleSubscription.user_id == user.id))
     session.execute(delete(DevicePushToken).where(DevicePushToken.user_id == user.id))
     session.execute(delete(RefreshToken).where(RefreshToken.user_id == user.id))
 

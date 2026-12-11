@@ -900,3 +900,32 @@ class DevicePushToken(TimestampMixin, Base):
     platform: Mapped[str] = mapped_column(String(16), nullable=False, default="ios")
     push_token: Mapped[str] = mapped_column(String(256), nullable=False)
     environment: Mapped[str] = mapped_column(String(16), nullable=False, default="production")
+
+
+class AppleSubscription(TimestampMixin, Base):
+    """Per-user Apple StoreKit 2 auto-renewable subscription state."""
+
+    __tablename__ = "apple_subscriptions"
+    __table_args__ = (
+        UniqueConstraint("original_transaction_id", name="uq_apple_sub_orig_tx"),
+        Index("ix_apple_subscriptions_app_account_token", "app_account_token"),
+        Index("ix_apple_subscriptions_expires_at", "expires_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    original_transaction_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    latest_transaction_id: Mapped[str | None] = mapped_column(String(64))
+    app_account_token: Mapped[str | None] = mapped_column(String(64))
+    product_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    plan_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
+    auto_renew_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    auto_renew_product_id: Mapped[str | None] = mapped_column(String(128))
+    environment: Mapped[str] = mapped_column(String(16), nullable=False, default="Production")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    raw: Mapped[dict] = mapped_column(JSONType, nullable=False, default=dict)

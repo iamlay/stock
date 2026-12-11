@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { parseMembershipPlans, planPrice, type MembershipPlan } from "../lib/plans";
+import {
+  formatYuan,
+  parseMembershipPlans,
+  planMonthlyEquivalent,
+  planPrice,
+  type MembershipPlan,
+} from "../lib/plans";
 import { loadMembershipPlans } from "../lib/server-plans";
 
 const offer: MembershipPlan = {
@@ -13,6 +19,20 @@ const offer: MembershipPlan = {
 test("formats the returned price and duration without a local monthly offer", () => {
   assert.equal(planPrice(offer), "¥17.25/45 天");
   assert.deepEqual(parseMembershipPlans([offer]), [offer]);
+});
+
+test("supports monthly, quarterly, and yearly tiers with monthly equivalents", () => {
+  const tiers: MembershipPlan[] = [
+    { ...offer, id: "standard-monthly", name: "月度会员", price_cny: 10, duration_days: 30, billing_period: "monthly" },
+    { ...offer, id: "standard-quarterly", name: "季度会员", price_cny: 25, duration_days: 90, billing_period: "quarterly", badge: "省 17%" },
+    { ...offer, id: "standard-yearly", name: "年度会员", price_cny: 90, duration_days: 365, billing_period: "yearly", badge: "最划算 · 省 25%" },
+  ];
+  assert.deepEqual(parseMembershipPlans(tiers), tiers);
+  assert.equal(formatYuan(10), "¥10");
+  assert.equal(formatYuan(17.25), "¥17.25");
+  assert.equal(planMonthlyEquivalent(tiers[0]), null);
+  assert.equal(planMonthlyEquivalent(tiers[1]), "折合 ¥8.33/月");
+  assert.equal(planMonthlyEquivalent(tiers[2]), "折合 ¥7.50/月");
 });
 
 test("does not accept partial, outdated or invalid catalogue data", () => {

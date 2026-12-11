@@ -301,14 +301,24 @@ def test_app_config_plans_and_push_token_lifecycle(session):
             assert cfg.status_code == 200
             cfg_data = cfg.json()
             assert cfg_data["ios_min_version"] == "1.0.0"
-            assert cfg_data["apple_member_product_id"] == "com.stocklab.member.30d"
-            assert cfg_data["ios_member_price_cny"] == 12.0
+            assert cfg_data["apple_member_product_id"] == "com.stocklab.sub.monthly"
+            assert cfg_data["apple_member_product_ids"] == [
+                "com.stocklab.sub.monthly",
+                "com.stocklab.sub.quarterly",
+                "com.stocklab.sub.yearly",
+            ]
+            assert cfg_data["apple_subscription_mode"] == "auto_renewable"
+            assert cfg_data["ios_member_price_cny"] == 10.0
             assert cfg_data["features"]["show_redeem_entry"] is False
 
             plans = client.get("/api/v1/plans").json()
-            member = plans[1]
-            assert member["apple_product_id"] == "com.stocklab.member.30d"
-            assert member["ios_price_cny"] == 12.0
+            assert len(plans) == 4
+            assert plans[1]["apple_product_id"] == "com.stocklab.sub.monthly"
+            assert plans[1]["ios_price_cny"] == 10.0
+            assert plans[2]["apple_product_id"] == "com.stocklab.sub.quarterly"
+            assert plans[2]["ios_price_cny"] == 25.0
+            assert plans[3]["apple_product_id"] == "com.stocklab.sub.yearly"
+            assert plans[3]["ios_price_cny"] == 90.0
 
             token = client.post(
                 "/api/v1/auth/login/email",

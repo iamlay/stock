@@ -55,7 +55,7 @@ def test_checkout_and_notify_activate_membership(session, monkeypatch) -> None:
         )
         assert checkout.status_code == 200
         body = checkout.json()
-        assert body["amount"] == 9.99
+        assert body["amount"] == 10.0
         assert body["fields"]["sign"] == sign_params(body["fields"], "secret")
 
         notify_params = {
@@ -63,8 +63,8 @@ def test_checkout_and_notify_activate_membership(session, monkeypatch) -> None:
             "trade_no": "EZF123",
             "out_trade_no": body["order_no"],
             "type": "alipay",
-            "name": "StockLab 标准年付",
-            "money": "9.99",
+            "name": "StockLab 月度会员",
+            "money": "10.00",
             "trade_status": "TRADE_SUCCESS",
             "sign_type": "MD5",
         }
@@ -123,5 +123,63 @@ def test_checkout_preserves_safe_context_in_signed_return_url(session, monkeypat
                 order = session.query(PaymentOrder).filter_by(order_no=body["order_no"]).one()
                 assert order.status == "pending"
         assert user.plan == "free"  # Creating an order does not confer any entitlement.
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_checkout_quarterly_and_yearly_plans(session, monkeypatch) -> None:
+    from datetime import timedelta
+
+    monkeypatch.setattr(settings, "ezfpy_pid", "1000")
+    monkeypatch.setattr(settings, "ezfpy_key", "secret")
+    user = User(
+        email="tiers@example.com",
+        role="member",
+        plan="free",
+        email_verified_at=datetime.now(UTC),
+    )
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    headers = {"Authorization": f"Bearer {create_access_token(user)}"}
+    client = _client(session)
+    try:
+        for plan_id, expected_amount, expected_money in [
+            ("standard-quarterly", 25.0, "25.00"),
+            ("standard-yearly", 90.0, "90.00"),
+        ]:
+            resp = client.post(
+                "/api/v1/billing/checkout",
+                json={"plan_id": plan_id, "payment_type": "wxpay"},
+                headers=headers,
+            )
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["amount"] == expected_amount
+            notify_params = {
+                "pid": "1000",
+                "trade_no": f"EZF-{plan_id}",
+                "out_trade_no": body["order_no"],
+                "type": "wxpay",
+                "name": f"StockLab {plan_id}",
+                "money": expected_money,
+                "trade_status": "TRADE_SUCCESS",
+                "sign_type": "MD5",
+            }
+            notify_params["sign"] = sign_params(notify_params, "secret")
+            res = client.get("/api/v1/billing/notify", params=notify_params)
+            assert res.status_code == 200
+            assert res.text == "success"
+
+        session.refresh(user)
+        assert user.plan == "member"
+        assert user.plan_expires_at is not None
+        expires = (
+            user.plan_expires_at
+            if user.plan_expires_at.tzinfo is not None
+            else user.plan_expires_at.replace(tzinfo=UTC)
+        )
+        # 90 + 365 = 455 days stacked
+        assert expires >= datetime.now(UTC) + timedelta(days=450)
     finally:
         app.dependency_overrides.clear()
