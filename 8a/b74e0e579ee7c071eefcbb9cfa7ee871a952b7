@@ -1,0 +1,14 @@
+apps/web/app/legal/terms/page.tsx
+  h_523b24c2ba7179 13,57,59-78,82,91-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8ab74e0e579ee7c071eefcbb9cfa7ee871a952b7",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
