@@ -10,7 +10,7 @@ export default function TermsPage() {
       <header>
         <p className="text-xs uppercase tracking-[0.18em] text-jade-deep">Terms of Service</p>
         <h1 className="mt-2 font-serif text-3xl text-ink">用户协议</h1>
-        <p className="mt-2 text-xs text-muted">最后更新：2026-10-26</p>
+        <p className="mt-2 text-xs text-muted">最后更新：2026-12-12</p>
       </header>
 
       <section className="space-y-3">
@@ -54,14 +54,32 @@ export default function TermsPage() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="font-serif text-xl text-ink">4. 会员、兑换码与费用</h2>
+        <h2 className="font-serif text-xl text-ink">4. 会员订阅、兑换码与费用</h2>
         <p>
-          会员支持支付宝 / 微信支付，由易支付通道承接收款；也可使用会员兑换码开通。
-          一次购买对应套餐时长，不自动扣费。当前套餐价格与权益如下，实际购买前请核对定价页。
+          <strong className="text-ink">iOS 客户端（Apple App Store 自动续期订阅）：</strong>
+          iOS 端提供月度会员（1 个月）、季度会员（3 个月）、年度会员（1 年）自动续期订阅方案，
+          具体价格以 App Store 当前所在地区展示的价格为准。确认订阅后费用将从你的 Apple ID 账户扣取；
+          订阅将在当前订阅周期结束前 24 小时内自动续期并扣款。你可随时前往 iOS 设备
+          「设置 → Apple ID → 订阅」或在 App「个人中心 → 管理订阅」中变更方案或取消自动续期。
+          通过 App Store 获取的 iOS 应用及订阅同时适用{" "}
+          <a
+            href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-jade-deep underline"
+          >
+            Apple 标准最终用户许可协议（Standard EULA）
+          </a>
+          ，相关扣款及退款由 Apple 依照 App Store 政策处理。
+        </p>
+        <p>
+          <strong className="text-ink">网页端会员：</strong>
+          网页端支持按周期单次购买套餐（不自动扣费）或使用会员兑换码开通，支付确认后自动生效；
+          同一账号在网页端与 iOS 端登录时会员权益自动同步。当前网页端套餐价格与权益如下，实际购买前请核对定价页。
         </p>
         <MembershipSummary />
         <p>
-          支付确认后自动开通会员；有效会员再次购买或兑换时叠加时长，到期后需主动续费。
+          网页端有效会员再次购买或兑换时叠加时长，到期后需主动续费。
           邀请码仅用于注册准入，不会自动开通会员。会员兑换码需在个人中心兑换，并受其有效期、次数及账号绑定限制。
         </p>
         <p>
@@ -70,8 +88,8 @@ export default function TermsPage() {
           到期后保留数据与设置并暂停高级功能；试用期间购买会员，付费时长从交付时刻起计算，不叠加剩余试用时间。
         </p>
         <p>
-          如付款后未到账，请提供订单号联系我们核查。退款与发票的适用条件请在购买前联系确认；
-          当前退款需人工核查订单、处理款项及对应权益，不提供自动退款或未经确认的退款时效承诺。
+          如付款或订阅后权益未及时同步，iOS 用户可点击「恢复购买」，网页端用户可提供订单号联系我们核查。
+          网页端退款及发票需人工核查订单与对应权益，请在购买前联系确认适用条件。
         </p>
         <p>
           本服务可能调整免费额度、会员权益或价格，调整前会通过页面公告等合理方式提示。
