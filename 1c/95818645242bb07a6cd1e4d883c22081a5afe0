@@ -1,0 +1,24 @@
+apps/api/app/api/v1/etfs.py
+  h_523b24c2ba7179 131
+apps/api/app/api/v1/market.py
+  h_523b24c2ba7179 13,87-91
+apps/api/app/services/market_pulse.py
+  h_523b24c2ba7179 1-433
+apps/api/tests/test_market_pulse.py
+  h_523b24c2ba7179 1-101
+apps/api/tests/test_quotes.py
+  h_523b24c2ba7179 46,73
+docs/openapi-v1.json
+  h_523b24c2ba7179 3702-3809,4535-4616,4714-4742,12102-12122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1c95818645242bb07a6cd1e4d883c22081a5afe0",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
