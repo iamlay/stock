@@ -20,9 +20,13 @@ from app.db.models import (
     StockProfile,
     User,
 )
-from app.security import get_current_admin, get_current_user, get_optional_user
+from app.security import (
+    get_current_admin,
+    get_optional_user,
+    has_valid_apple_guest_entitlement,
+)
 from app.services.bollinger import Band, compute_bollinger
-from app.services.entitlements import require_member
+from app.services.entitlements import require_member_or_apple_guest
 from app.services.membership import has_premium_access
 
 router = APIRouter(prefix="/stocks", tags=["stocks"])
@@ -367,14 +371,13 @@ def search_stocks(
 )
 def list_stock_grid(
     session: Annotated[Session, Depends(get_session)],
-    user: Annotated[User, Depends(get_current_user)],
+    _: Annotated[None, Depends(require_member_or_apple_guest)],
     q: str | None = Query(None, max_length=32),
     industry: str | None = Query(None, max_length=32),
     min_yield: float | None = Query(None, ge=0, le=100),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ) -> StockGridList:
-    require_member(user)
     conditions = [
         *_conditions(
             q=q,
@@ -441,13 +444,12 @@ def list_stock_grid(
 )
 def list_stock_bollinger(
     session: Annotated[Session, Depends(get_session)],
-    user: Annotated[User, Depends(get_current_user)],
+    _: Annotated[None, Depends(require_member_or_apple_guest)],
     q: str | None = Query(None, max_length=32),
     industry: str | None = Query(None, max_length=32),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ) -> StockBollingerList:
-    require_member(user)
     cutoff = date.today() - timedelta(days=900)
     bar_codes = (
         select(MarketDaily.code)
@@ -534,13 +536,12 @@ def list_stock_bollinger(
 )
 def list_stock_financials(
     session: Annotated[Session, Depends(get_session)],
-    user: Annotated[User, Depends(get_current_user)],
+    _: Annotated[None, Depends(require_member_or_apple_guest)],
     q: str | None = Query(None, max_length=32),
     industry: str | None = Query(None, max_length=32),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ) -> StockFinancialList:
-    require_member(user)
     rows = session.execute(
         _base_query()
         .where(
@@ -658,6 +659,7 @@ def list_stock_financials(
 @router.get("/{code}", response_model=StockDetail, summary="个股详情")
 def get_stock(
     code: str,
+    request: Request,
     session: Annotated[Session, Depends(get_session)],
     user: Annotated[User | None, Depends(get_optional_user)],
 ) -> StockDetail:
@@ -684,7 +686,8 @@ def get_stock(
             .order_by(StockFinancial.report_date.desc())
             .limit(24)
         ).all()
-        if user is not None and has_premium_access(user)
+        if (user is not None and has_premium_access(user))
+        or has_valid_apple_guest_entitlement(request)
         else []
     )
     bars = session.scalars(

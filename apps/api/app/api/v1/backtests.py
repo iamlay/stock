@@ -12,7 +12,11 @@ from sqlalchemy.orm import Session
 from app.db import get_session
 from app.db.models import BacktestRun, Instrument, User
 from app.quant.strategies import list_strategies
-from app.security import get_current_user, get_optional_user
+from app.security import (
+    get_current_user,
+    get_optional_user,
+    has_valid_apple_guest_entitlement,
+)
 from app.services.backtest import run_for_code
 from app.services.membership import client_key_for, has_premium_access, quota_for
 
@@ -231,7 +235,12 @@ def run(
     )
     client_key = client_key_for(ip)
 
-    quota = quota_for(session, user, client_key)
+    guest_apple_member = user is None and has_valid_apple_guest_entitlement(request)
+    quota = (
+        {"plan": "member", "used": 0, "limit": None, "remaining": None}
+        if guest_apple_member
+        else quota_for(session, user, client_key)
+    )
     if quota["limit"] is not None and quota["used"] >= quota["limit"]:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -273,7 +282,11 @@ def run(
     session.commit()
     session.refresh(saved)
 
-    refreshed = quota_for(session, user, client_key)
+    refreshed = (
+        {"plan": "member", "used": 0, "limit": None, "remaining": None}
+        if guest_apple_member
+        else quota_for(session, user, client_key)
+    )
     return BacktestResponse(
         **data,
         run_id=saved.id,

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.plans import PLAN_BY_ID, PLANS
 from app.db import get_session
 from app.db.models import AdminAuditLog, AppleSubscription, PaymentOrder, User
-from app.security import get_current_user
+from app.security import create_apple_guest_token, get_current_user
 from app.services.apple_iap import (
     AppleIAPConflictError,
     AppleIAPError,
@@ -28,7 +28,7 @@ from app.services.apple_iap import (
     sync_apple_subscription,
 )
 from app.services.membership import activate_membership
-from app.services.rate_limit import check_rate_limit, rate_limit_key
+from app.services.rate_limit import check_rate_limit, client_ip, rate_limit_key
 from app.services.return_paths import safe_return_path
 from app.settings import settings
 
@@ -76,6 +76,17 @@ class AppleVerifyOut(BaseModel):
     is_auto_renewable: bool = False
     subscription_status: str | None = None
     auto_renew_enabled: bool | None = None
+
+
+class AppleGuestVerifyOut(BaseModel):
+    verified: bool
+    transaction_id: str
+    original_transaction_id: str
+    product: str
+    duration_days: int
+    plan_expires_at: str
+    entitlement_token: str
+    is_auto_renewable: bool = True
 
 
 class AppleNotificationIn(BaseModel):
@@ -378,6 +389,65 @@ def verify_apple_purchase(
         is_auto_renewable=claims.is_auto_renewable,
         subscription_status=sub.status if sub is not None else None,
         auto_renew_enabled=sub.auto_renew_enabled if sub is not None else None,
+    )
+
+
+@router.post(
+    "/apple/verify-guest",
+    response_model=AppleGuestVerifyOut,
+    summary="免登录校验 Apple StoreKit 2 订阅并签发匿名会员令牌",
+)
+def verify_apple_guest_purchase(
+    body: AppleVerifyIn,
+    request: Request,
+    session: Annotated[Session, Depends(get_session)],
+) -> AppleGuestVerifyOut:
+    """Verify an Apple StoreKit 2 transaction without requiring account registration (5.1.1(v))."""
+    check_rate_limit(
+        session,
+        key=rate_limit_key("apple_guest_verify_ip", client_ip(request)),
+        limit=30,
+        window_seconds=300,
+        message="购买验证过于频繁，请稍后再试",
+    )
+    try:
+        claims = parse_transaction_jws(body.signed_transaction)
+    except AppleIAPError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if claims.revocation_date_ms is not None:
+        raise HTTPException(status_code=400, detail="该笔 App Store 交易已被撤销或退款")
+
+    now = datetime.now(UTC)
+    plan = PLAN_BY_ID.get(claims.plan_id) or PLANS[0]
+    if claims.expires_at is not None:
+        if claims.expires_at <= now:
+            raise HTTPException(status_code=400, detail="该笔 App Store 订阅已过期")
+        effective_expires = claims.expires_at
+    else:
+        purchase_dt = (
+            datetime.fromtimestamp(claims.purchase_date_ms / 1000.0, tz=UTC)
+            if claims.purchase_date_ms is not None
+            else now
+        )
+        effective_expires = purchase_dt + timedelta(days=plan.duration_days)
+        if effective_expires <= now:
+            raise HTTPException(status_code=400, detail="该笔 App Store 会员已过期")
+
+    token = create_apple_guest_token(
+        original_transaction_id=claims.original_transaction_id,
+        product_id=claims.product_id,
+        expires_at=effective_expires,
+    )
+    return AppleGuestVerifyOut(
+        verified=True,
+        transaction_id=claims.transaction_id,
+        original_transaction_id=claims.original_transaction_id,
+        product=plan.id,
+        duration_days=plan.duration_days,
+        plan_expires_at=effective_expires.isoformat(),
+        entitlement_token=token,
+        is_auto_renewable=claims.is_auto_renewable,
     )
 
 

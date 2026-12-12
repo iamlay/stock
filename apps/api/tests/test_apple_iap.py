@@ -549,3 +549,91 @@ def test_apple_iap_legacy_30d_non_renewing_stack_and_refund(session):
             assert abs((stacked_exp - deducted_exp).days - 30) <= 1
     finally:
         app.dependency_overrides.clear()
+
+
+def test_apple_guest_verify_unlocks_member_endpoints_without_registration(session):
+    now = datetime.now(UTC)
+    active_tx = _make_unsigned_jws(
+        {
+            "transactionId": "7000001",
+            "originalTransactionId": "7000001",
+            "bundleId": settings.ios_bundle_id,
+            "productId": settings.ios_member_yearly_product_id,
+            "type": "Auto-Renewable Subscription",
+            "environment": "Sandbox",
+            "expiresDate": _ms(now + timedelta(days=365)),
+        }
+    )
+    expired_tx = _make_unsigned_jws(
+        {
+            "transactionId": "7000002",
+            "originalTransactionId": "7000002",
+            "bundleId": settings.ios_bundle_id,
+            "productId": settings.ios_member_monthly_product_id,
+            "type": "Auto-Renewable Subscription",
+            "environment": "Sandbox",
+            "expiresDate": _ms(now - timedelta(hours=1)),
+        }
+    )
+    revoked_tx = _make_unsigned_jws(
+        {
+            "transactionId": "7000003",
+            "originalTransactionId": "7000003",
+            "bundleId": settings.ios_bundle_id,
+            "productId": settings.ios_member_monthly_product_id,
+            "type": "Auto-Renewable Subscription",
+            "environment": "Sandbox",
+            "expiresDate": _ms(now + timedelta(days=30)),
+            "revocationDate": _ms(now - timedelta(minutes=5)),
+        }
+    )
+
+    app.dependency_overrides[get_session] = lambda: session
+    try:
+        with TestClient(app) as client:
+            # Without auth or guest token, member tools still return 401.
+            assert client.get("/api/v1/stocks/grid").status_code == 401
+
+            # Expired and revoked guest transactions are rejected.
+            assert (
+                client.post(
+                    "/api/v1/billing/apple/verify-guest",
+                    json={"signed_transaction": expired_tx},
+                ).status_code
+                == 400
+            )
+            assert (
+                client.post(
+                    "/api/v1/billing/apple/verify-guest",
+                    json={"signed_transaction": revoked_tx},
+                ).status_code
+                == 400
+            )
+
+            # Active guest StoreKit transaction returns anonymous entitlement token (no login!).
+            res = client.post(
+                "/api/v1/billing/apple/verify-guest",
+                json={"signed_transaction": active_tx},
+            )
+            assert res.status_code == 200
+            body = res.json()
+            assert body["verified"] is True
+            assert body["product"] == "standard-yearly"
+            assert body["duration_days"] == 365
+            assert body["entitlement_token"]
+
+            guest_headers = {"X-Apple-Entitlement": body["entitlement_token"]}
+            assert client.get("/api/v1/stocks/grid", headers=guest_headers).status_code == 200
+            assert client.get("/api/v1/stocks/bollinger", headers=guest_headers).status_code == 200
+            assert client.get("/api/v1/stocks/financials", headers=guest_headers).status_code == 200
+
+            # Invalid guest header stays blocked.
+            assert (
+                client.get(
+                    "/api/v1/stocks/grid",
+                    headers={"X-Apple-Entitlement": "invalid.jwt.token"},
+                ).status_code
+                == 401
+            )
+    finally:
+        app.dependency_overrides.clear()

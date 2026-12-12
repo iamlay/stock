@@ -1194,6 +1194,54 @@
         "title": "AppFeatureFlags",
         "type": "object"
       },
+      "AppleGuestVerifyOut": {
+        "properties": {
+          "duration_days": {
+            "title": "Duration Days",
+            "type": "integer"
+          },
+          "entitlement_token": {
+            "title": "Entitlement Token",
+            "type": "string"
+          },
+          "is_auto_renewable": {
+            "default": true,
+            "title": "Is Auto Renewable",
+            "type": "boolean"
+          },
+          "original_transaction_id": {
+            "title": "Original Transaction Id",
+            "type": "string"
+          },
+          "plan_expires_at": {
+            "title": "Plan Expires At",
+            "type": "string"
+          },
+          "product": {
+            "title": "Product",
+            "type": "string"
+          },
+          "transaction_id": {
+            "title": "Transaction Id",
+            "type": "string"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "verified",
+          "transaction_id",
+          "original_transaction_id",
+          "product",
+          "duration_days",
+          "plan_expires_at",
+          "entitlement_token"
+        ],
+        "title": "AppleGuestVerifyOut",
+        "type": "object"
+      },
       "AppleVerifyIn": {
         "properties": {
           "signed_transaction": {
@@ -10936,6 +10984,48 @@
           }
         ],
         "summary": "校验 Apple StoreKit 2 购买交易",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/billing/apple/verify-guest": {
+      "post": {
+        "description": "Verify an Apple StoreKit 2 transaction without requiring account registration (5.1.1(v)).",
+        "operationId": "verify_apple_guest_purchase_api_v1_billing_apple_verify_guest_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleVerifyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppleGuestVerifyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "免登录校验 Apple StoreKit 2 订阅并签发匿名会员令牌",
         "tags": [
           "billing"
         ]

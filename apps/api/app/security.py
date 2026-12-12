@@ -19,6 +19,7 @@ from app.settings import settings
 
 bearer = HTTPBearer(auto_error=False)
 AUTH_COOKIE = "stocklab_token"
+APPLE_ENTITLEMENT_HEADER = "X-Apple-Entitlement"
 
 SCRYPT_N = 2**14
 SCRYPT_R = 8
@@ -161,6 +162,38 @@ def decode_token(token: str) -> dict:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="invalid or expired token",
         ) from exc
+
+
+def create_apple_guest_token(
+    *,
+    original_transaction_id: str,
+    product_id: str,
+    expires_at: datetime,
+) -> str:
+    """Issue a signed anonymous entitlement JWT for unauthenticated Apple IAP subscribers."""
+    now = datetime.now(UTC)
+    max_exp = now + timedelta(days=30)
+    capped_exp = min(expires_at if expires_at.tzinfo else expires_at.replace(tzinfo=UTC), max_exp)
+    payload = {
+        "sub": original_transaction_id,
+        "purpose": "apple_guest",
+        "product_id": product_id,
+        "iat": int(now.timestamp()),
+        "exp": int(capped_exp.timestamp()),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
+
+
+def has_valid_apple_guest_entitlement(request: Request) -> bool:
+    """Return True if the request carries a valid, unexpired anonymous Apple IAP token."""
+    raw = request.headers.get(APPLE_ENTITLEMENT_HEADER, "").strip()
+    if not raw:
+        return False
+    try:
+        payload = jwt.decode(raw, settings.jwt_secret, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        return False
+    return payload.get("purpose") == "apple_guest" and bool(payload.get("sub"))
 
 
 def get_current_user(
