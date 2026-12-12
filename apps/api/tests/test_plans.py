@@ -4,7 +4,7 @@ from decimal import Decimal
 from fastapi.testclient import TestClient
 
 from app.api.v1.billing import sign_params
-from app.api.v1.plans import PLANS
+from app.api.v1.plans import PLAN_BY_ID, PLANS, Plan
 from app.db.models import PaymentOrder, User
 from app.db.session import get_session
 from app.main import app
@@ -16,16 +16,25 @@ def test_catalogue_only_advertises_delivered_products_and_features():
     with TestClient(app) as client:
         response = client.get("/api/v1/plans")
     assert response.status_code == 200
-    free, member = response.json()
-    assert [free["id"], member["id"]] == ["free", "standard-monthly"]
+    free, monthly, quarterly, yearly = response.json()
+    assert [free["id"], monthly["id"], quarterly["id"], yearly["id"]] == [
+        "free",
+        "standard-monthly",
+        "standard-quarterly",
+        "standard-yearly",
+    ]
     assert free["purchasable"] is False
     assert free["duration_days"] == 0
-    assert member["price_cny"] == 9.99
-    assert member["duration_days"] == 30
-    assert member["billing_note"] == "一次购买 30 天，不自动扣费"
+    assert (monthly["price_cny"], monthly["duration_days"]) == (10.0, 30)
+    assert monthly["billing_note"] == "一次购买 30 天，不自动扣费"
+    assert (quarterly["price_cny"], quarterly["duration_days"]) == (25.0, 90)
+    assert quarterly["billing_note"] == "一次购买 90 天，不自动扣费"
+    assert (yearly["price_cny"], yearly["duration_days"]) == (90.0, 365)
+    assert yearly["billing_note"] == "一次购买 365 天，不自动扣费"
     assert "试用" not in response.text
     assert "导出" not in response.text
-    assert "回测不限次数，可查看回测历史" in member["features"]
+    for member in (monthly, quarterly, yearly):
+        assert "回测不限次数，可查看回测历史" in member["features"]
     assert any("ETF + 股票自选合计最多 10 个" == value for value in free["features"])
 
 
@@ -58,7 +67,7 @@ def test_changed_product_matches_catalogue_checkout_notice_and_delivery(session,
             member = client.get("/api/v1/plans").json()[1]
             assert member["price_cny"] == 12.34
             assert member["billing_note"] == "一次购买 45 天，不自动扣费"
-            assert "¥12.34/45 天" in client.get("/api/v1/plans/notice").json()["notice"]
+            assert "¥12.34（45 天）" in client.get("/api/v1/plans/notice").json()["notice"]
             result = client.post(
                 "/api/v1/billing/checkout",
                 json={"plan_id": member["id"], "payment_type": "alipay"},
@@ -87,8 +96,20 @@ def test_changed_product_matches_catalogue_checkout_notice_and_delivery(session,
         app.dependency_overrides.clear()
 
 
-def test_free_trial_and_legacy_products_cannot_be_purchased(session):
-
+def test_free_trial_and_legacy_products_cannot_be_purchased(session, monkeypatch):
+    monkeypatch.setitem(
+        PLAN_BY_ID,
+        "legacy-retired",
+        Plan(
+            id="legacy-retired",
+            name="历史套餐",
+            price_cny=199.0,
+            duration_days=365,
+            features=[],
+            purchasable=False,
+            purchase_channel="ezfpy",
+        ),
+    )
     user = User(
         email="no-checkout@example.com", role="member", plan="free",
         email_verified_at=datetime.now(UTC),
@@ -98,7 +119,7 @@ def test_free_trial_and_legacy_products_cannot_be_purchased(session):
     app.dependency_overrides[get_session] = lambda: session
     try:
         with TestClient(app) as client:
-            for product in ["free", "trial", "standard-yearly"]:
+            for product in ["free", "trial", "legacy-retired"]:
                 response = client.post(
                     "/api/v1/billing/checkout",
                     json={"plan_id": product},

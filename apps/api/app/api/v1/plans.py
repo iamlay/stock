@@ -192,10 +192,14 @@ def list_plans() -> list[Plan]:
     return [free, *active_plans]
 
 
+def _format_cny(amount: float) -> str:
+    return f"¥{int(amount)}" if float(amount).is_integer() else f"¥{amount:.2f}"
+
+
 @router.get("/notice", summary="购买渠道说明")
 def purchase_notice() -> dict[str, str]:
     summary = " / ".join(
-        f"{plan.name} ¥{plan.price_cny:.0f}（{plan.duration_days} 天）" for plan in PLANS
+        f"{plan.name} {_format_cny(plan.price_cny)}（{plan.duration_days} 天）" for plan in PLANS
     )
     return {
         "notice": (
