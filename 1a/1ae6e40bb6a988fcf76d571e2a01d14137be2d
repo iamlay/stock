@@ -1,0 +1,26 @@
+apps/api/app/api/v1/backtests.py
+  h_523b24c2ba7179 15-19,238-243,285-289
+apps/api/app/api/v1/billing.py
+  h_523b24c2ba7179 5,19,31,81-91,395-453
+apps/api/app/api/v1/stocks.py
+  h_523b24c2ba7179 23-27,29,374,447,539,662,689-690
+apps/api/app/security.py
+  h_523b24c2ba7179 22,167-198
+apps/api/app/services/entitlements.py
+  h_523b24c2ba7179 3-5,10,46-61
+apps/api/tests/test_apple_iap.py
+  h_523b24c2ba7179 552-639
+docs/openapi-v1.json
+  h_523b24c2ba7179 1197-1244,10992-11033
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a1ae6e40bb6a988fcf76d571e2a01d14137be2d",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
