@@ -1,7 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="13" fill="#102F2B"/>
-  <rect x="3.5" y="3.5" width="57" height="57" rx="10" fill="none" stroke="#C5A467" stroke-opacity=".45"/>
-  <path d="M14 23 32 11 50 23v4H14Z" fill="#D6B77B"/>
-  <path d="M26 22h12l-6-4Z" fill="#102F2B"/>
-  <path d="M17 31h6v15h-6zm12 0h6v15h-6zm12 0h6v15h-6zM14 50h36v5H14z" fill="#D6B77B"/>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="43%" r="68%">
+      <stop offset="0%" stop-color="#135745"/>
+      <stop offset="55%" stop-color="#0B3E31"/>
+      <stop offset="100%" stop-color="#062C22"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="18%" y1="10%" x2="82%" y2="90%">
+      <stop offset="0%" stop-color="#F7E5BC"/>
+      <stop offset="50%" stop-color="#E2C38B"/>
+      <stop offset="100%" stop-color="#C8A364"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14.5" fill="url(#bg)"/>
+  <g fill="url(#gold)">
+    <path fill-rule="evenodd" d="M 31.08 11.52 A 1.88 1.88 0 0 1 32.92 11.52 L 50.05 21.23 A 1.38 1.38 0 0 1 50.75 22.43 L 50.75 24.25 A 1.25 1.25 0 0 1 49.50 25.50 L 14.50 25.50 A 1.25 1.25 0 0 1 13.25 24.25 L 13.25 22.43 A 1.38 1.38 0 0 1 13.95 21.23 Z M 31.50 15.92 A 1.00 1.00 0 0 1 32.50 15.92 L 38.84 19.62 A 0.88 0.88 0 0 1 38.39 21.25 L 25.61 21.25 A 0.88 0.88 0 0 1 25.16 19.62 Z"/>
+    <rect x="17.5" y="28.375" width="5.5" height="15.375" rx="1.375"/>
+    <rect x="29.25" y="28.375" width="5.5" height="15.375" rx="1.375"/>
+    <rect x="41" y="28.375" width="5.5" height="15.375" rx="1.375"/>
+    <rect x="13.25" y="46.625" width="37.5" height="4.875" rx="1.625"/>
+  </g>
 </svg>
