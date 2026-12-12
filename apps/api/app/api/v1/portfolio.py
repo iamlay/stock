@@ -22,6 +22,7 @@ from app.services.portfolio import (
     POLICY,
     POLICY_SHA256,
     PortfolioError,
+    account_limit_for,
     account_out,
     create_account,
     delete_account,
@@ -154,12 +155,14 @@ def policy() -> dict:
 @router.get("/accounts", summary="只列出本人账本，不自动创建")
 def accounts(session: SessionDep, user: UserDep) -> dict:
     rows = session.scalars(
-        select(PortfolioAccount).where(PortfolioAccount.user_id == user.id)
+        select(PortfolioAccount)
+        .where(PortfolioAccount.user_id == user.id)
+        .order_by(PortfolioAccount.created_at, PortfolioAccount.id)
     ).all()
     return {
         "items": [account_out(row) for row in rows],
         "create_enabled": enabled_for(user.id),
-        "account_limit": 1,
+        "account_limit": account_limit_for(user),
         "scope": "holdings_and_trades_v2_51",
         "capabilities": {"positions": True, "trades": True, "automatic_dividends": False},
     }

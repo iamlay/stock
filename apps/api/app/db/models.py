@@ -656,7 +656,7 @@ class PortfolioPrivacyAcceptance(Base):
 class PortfolioAccount(Base):
     __tablename__ = "portfolio_accounts"
     __table_args__ = (
-        UniqueConstraint("user_id", name="uq_portfolio_single_account"),
+        Index("ix_portfolio_accounts_user_id", "user_id"),
         UniqueConstraint("id", "user_id", name="uq_portfolio_account_owner"),
         ForeignKeyConstraint(
             ["privacy_acceptance_id", "user_id"],

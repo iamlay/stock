@@ -381,3 +381,28 @@ def test_unexpected_failure_is_no_store_and_never_logs_private_details(
     assert response.headers["cache-control"] == "private, no-store"
     assert "PRIVATE-NAME-MUST-NOT-LEAK" not in response.text + caplog.text
     assert "RuntimeError" in caplog.text
+
+
+def test_member_can_create_up_to_five_isolated_accounts(session, clients):
+    client, users, headers = clients
+    # Free user reports account_limit == 1
+    free_list = client.get("/api/v1/portfolio/accounts", headers=headers[0]).json()
+    assert free_list["account_limit"] == 1
+    create(client, headers[0], "主收息账本")
+    second = client.post("/api/v1/portfolio/accounts", headers=headers[0], json=body("第二账本"))
+    assert second.status_code == 409
+
+    # Upgrade user to paid member -> account_limit == 5
+    users[0].plan = "member"
+    users[0].plan_expires_at = datetime.now(UTC) + timedelta(days=30)
+    session.commit()
+
+    member_list = client.get("/api/v1/portfolio/accounts", headers=headers[0]).json()
+    assert member_list["account_limit"] == 5
+    for idx in range(2, 6):
+        create(client, headers[0], f"独立账本{idx}")
+
+    after_five = client.get("/api/v1/portfolio/accounts", headers=headers[0]).json()
+    assert len(after_five["items"]) == 5
+    sixth = client.post("/api/v1/portfolio/accounts", headers=headers[0], json=body("第六账本"))
+    assert sixth.status_code == 409

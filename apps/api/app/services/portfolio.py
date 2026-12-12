@@ -8,7 +8,7 @@ import unicodedata
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import (
@@ -18,7 +18,11 @@ from app.db.models import (
     PortfolioPrivacyAcceptance,
     User,
 )
+from app.services.membership import has_premium_access
 from app.settings import settings
+
+FREE_ACCOUNT_LIMIT = 1
+MEMBER_ACCOUNT_LIMIT = 5
 
 POLICY = {
     "version": "portfolio-positions-2026-10-28.v3",
@@ -49,6 +53,10 @@ def enabled_for(user_id: int) -> bool:
     return settings.portfolio_enabled or str(user_id) in {
         item.strip() for item in settings.portfolio_user_ids.split(",") if item.strip().isdigit()
     }
+
+
+def account_limit_for(user: User | None) -> int:
+    return MEMBER_ACCOUNT_LIMIT if has_premium_access(user) else FREE_ACCOUNT_LIMIT
 
 
 def lock_owner(session: Session, user_id: int) -> None:
@@ -137,8 +145,29 @@ def create_account(session: Session, user_id: int, name: str, consent: dict) -> 
     lock_owner(session, user_id)
     if not enabled_for(user_id):
         raise PortfolioError("portfolio_not_enabled", "私人账本正在内测，暂未开放创建", 403)
-    if session.scalar(select(PortfolioAccount.id).where(PortfolioAccount.user_id == user_id)):
-        raise PortfolioError("account_limit", "首版支持一个账本，归档后可恢复原账本")
+    user = session.get(User, user_id)
+    limit = account_limit_for(user)
+    existing_count = (
+        session.scalar(
+            select(func.count())
+            .select_from(PortfolioAccount)
+            .where(PortfolioAccount.user_id == user_id)
+        )
+        or 0
+    )
+    if existing_count >= limit:
+        if limit <= FREE_ACCOUNT_LIMIT:
+            raise PortfolioError(
+                "account_limit",
+                (
+                    f"免费账号支持 {FREE_ACCOUNT_LIMIT} 个收息账本，"
+                    f"开通标准会员最多可创建 {MEMBER_ACCOUNT_LIMIT} 个独立账本"
+                ),
+            )
+        raise PortfolioError(
+            "account_limit",
+            f"每个会员账号最多创建 {MEMBER_ACCOUNT_LIMIT} 个独立收息账本",
+        )
     name = clean_name(name)
     acknowledgement = _acceptance(session, user_id, consent)
     now = datetime.now(UTC)
