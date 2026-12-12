@@ -1,0 +1,16 @@
+apps/api/app/api/v1/stocks.py
+  h_523b24c2ba7179 385,455-456,458-473,475-482,487-488,490-491
+apps/api/tests/test_stocks_api.py
+  h_523b24c2ba7179 382-437
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0ec0b4cc19cbf4502f7ac86a88d0af94a39ae01c",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
