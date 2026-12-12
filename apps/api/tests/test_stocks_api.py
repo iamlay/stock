@@ -379,3 +379,59 @@ def test_stock_financials_list_and_detail(session) -> None:
         assert len(detail.json()["financials"]) == 3
     finally:
         app.dependency_overrides.clear()
+
+
+def test_stock_bollinger_and_grid_pagination_exclude_incomplete_rows(session) -> None:
+    _seed(session)
+    # 601398 has higher yield (5.2%) than 600519 (3.9%) but fewer than 20 daily bars.
+    for index in range(10):
+        close = 5.0 + index * 0.01
+        session.add(
+            MarketDaily(
+                code="601398",
+                trade_date=date(2026, 6, 1) + timedelta(days=index),
+                open=close,
+                high=close,
+                low=close,
+                close=close,
+                volume=1000,
+                amount=close * 1000,
+                source="test",
+            )
+        )
+    for index in range(25):
+        close = 10.0 + index * 0.05
+        session.add(
+            MarketDaily(
+                code="600519",
+                trade_date=date(2026, 6, 1) + timedelta(days=index),
+                open=close,
+                high=close,
+                low=close,
+                close=close,
+                volume=1000,
+                amount=close * 1000,
+                source="test",
+            )
+        )
+    # Mark 601398 price as 0 to confirm /grid excludes non-positive prices before pagination.
+    zero_price = session.get(StockMetric, "601398")
+    zero_price.price = 0
+    session.commit()
+
+    client = _client(session)
+    try:
+        headers = _headers(session, role="member", plan="member")
+        boll = client.get("/api/v1/stocks/bollinger?page=1&page_size=1", headers=headers)
+        assert boll.status_code == 200
+        boll_body = boll.json()
+        assert boll_body["total"] == 1
+        assert [item["code"] for item in boll_body["items"]] == ["600519"]
+
+        grid = client.get("/api/v1/stocks/grid?page=1&page_size=1", headers=headers)
+        assert grid.status_code == 200
+        grid_body = grid.json()
+        assert grid_body["total"] == 1
+        assert [item["code"] for item in grid_body["items"]] == ["600519"]
+    finally:
+        app.dependency_overrides.clear()

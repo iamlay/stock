@@ -382,6 +382,7 @@ def list_stock_grid(
             min_yield=min_yield,
             include_st=False,
         ),
+        StockMetric.price > 0,
         StockMetric.dividend_yield_ttm.is_not(None),
         StockMetric.dividend_yield_ttm > 0,
     ]
@@ -451,32 +452,44 @@ def list_stock_bollinger(
     bar_codes = (
         select(MarketDaily.code)
         .where(MarketDaily.trade_date >= cutoff)
-        .distinct()
+        .group_by(MarketDaily.code)
+        .having(func.count(MarketDaily.trade_date.distinct()) >= 20)
     )
-    rows = session.execute(
-        _base_query()
-        .where(
-            *_conditions(
-                q=q,
-                industry=industry,
-                min_yield=None,
-                include_st=False,
-            ),
-            Instrument.code.in_(bar_codes),
+    conditions = [
+        *_conditions(
+            q=q,
+            industry=industry,
+            min_yield=None,
+            include_st=False,
+        ),
+        Instrument.code.in_(bar_codes),
+    ]
+    total = (
+        session.scalar(
+            select(func.count())
+            .select_from(Instrument)
+            .join(StockProfile, StockProfile.code == Instrument.code)
+            .join(StockMetric, StockMetric.code == Instrument.code)
+            .where(*conditions)
         )
+        or 0
+    )
+    if total == 0:
+        return StockBollingerList(items=[], total=0, page=page, page_size=page_size)
+
+    page_rows = session.execute(
+        _base_query()
+        .where(*conditions)
         .order_by(
             StockMetric.dividend_yield_ttm.desc().nulls_last(),
             StockMetric.market_cap.desc().nulls_last(),
         )
+        .offset((page - 1) * page_size)
+        .limit(page_size)
     ).all()
+    if not page_rows:
+        return StockBollingerList(items=[], total=total, page=page, page_size=page_size)
 
-    codes = [instrument.code for instrument, _, _ in rows]
-    total = len(codes)
-    if not codes:
-        return StockBollingerList(items=[], total=0, page=page, page_size=page_size)
-
-    start = (page - 1) * page_size
-    page_rows = rows[start : start + page_size]
     page_codes = [instrument.code for instrument, _, _ in page_rows]
     bar_rows = session.execute(
         select(MarketDaily.code, MarketDaily.trade_date, MarketDaily.close)
