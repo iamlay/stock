@@ -1,0 +1,28 @@
+apps/api/alembic/versions/c3d4e5f6a7b8_apple_signin_and_conversion_events.py
+  h_523b24c2ba7179 1-63
+apps/api/app/api/v1/auth.py
+  h_523b24c2ba7179 3,49,111-119,125,227,840,877-989
+apps/api/app/api/v1/mobile.py
+  h_523b24c2ba7179 3,6,13-15,23-24,71-75,135-288
+apps/api/app/db/models.py
+  h_523b24c2ba7179 214-216,935-959
+apps/api/app/services/apple_auth.py
+  h_523b24c2ba7179 1-197
+apps/api/app/settings.py
+  h_523b24c2ba7179 46
+apps/api/tests/test_mobile_foundation.py
+  h_523b24c2ba7179 3-5,8-9,22,319-320,368-604
+docs/openapi-v1.json
+  h_523b24c2ba7179 1186-1195,1255-1329,2234-2361,2739-2771,3618-3640,7950-7954,8437-8486,10562-10607,10757-10797
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d21553c054defd2ffc53403fbb1ebe8967d63dca",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
