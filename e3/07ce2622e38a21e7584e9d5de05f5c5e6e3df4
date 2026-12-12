@@ -1,0 +1,16 @@
+apps/api/app/api/v1/plans.py
+  h_523b24c2ba7179 195-198,202
+apps/api/tests/test_plans.py
+  h_523b24c2ba7179 7,19-25,28-33,36-37,70,99-112,122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e307ce2622e38a21e7584e9d5de05f5c5e6e3df4",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
