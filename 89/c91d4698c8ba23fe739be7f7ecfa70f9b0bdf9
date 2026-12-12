@@ -1,0 +1,14 @@
+apps/web/app/icon.svg
+  h_523b24c2ba7179 2-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "89c91d4698c8ba23fe739be7f7ecfa70f9b0bdf9",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
