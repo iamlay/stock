@@ -1,0 +1,26 @@
+apps/api/alembic/versions/d4e5f6a7b8c9_multi_account_portfolio_entitlement.py
+  h_523b24c2ba7179 1-27
+apps/api/app/api/v1/plans.py
+  h_523b24c2ba7179 36
+apps/api/app/api/v1/portfolio.py
+  h_523b24c2ba7179 25,158-160,165
+apps/api/app/db/models.py
+  h_523b24c2ba7179 659
+apps/api/app/services/portfolio.py
+  h_523b24c2ba7179 11,21,24-26,58-61,148-170
+apps/api/app/settings.py
+  h_523b24c2ba7179 70
+apps/api/tests/test_portfolio.py
+  h_523b24c2ba7179 384-408
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1c276665cc0f334ae56faebae603015b476cdb73",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
