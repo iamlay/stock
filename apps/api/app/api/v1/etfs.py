@@ -128,7 +128,7 @@ def _quote_time(value) -> str | None:
         return None
     if value.tzinfo is None:
         value = value.replace(tzinfo=ZoneInfo("UTC"))
-    return value.astimezone(ZoneInfo("Asia/Shanghai")).isoformat(timespec="minutes")
+    return value.astimezone(ZoneInfo("Asia/Shanghai")).isoformat(timespec="seconds")
 
 
 def _latest_quotes(session: Session, codes: list[str]) -> dict[str, RealtimeQuote]:

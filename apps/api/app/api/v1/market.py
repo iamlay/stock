@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.etfs import EtfSummary, _summaries
 from app.db import get_session
 from app.db.models import Instrument, StockMetric, StockProfile
+from app.services.market_pulse import MarketPulse, get_market_pulse
 
 router = APIRouter(prefix="/market", tags=["market"])
 
@@ -81,6 +82,11 @@ def market_overview(
     session: Annotated[Session, Depends(get_session)],
 ) -> MarketOverview:
     return _overview(_summaries(session))
+
+
+@router.get("/pulse", response_model=MarketPulse, summary="实时金价与核心大盘指数行情")
+def market_pulse() -> MarketPulse:
+    return get_market_pulse()
 
 
 class IndustryMove(BaseModel):

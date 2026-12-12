@@ -43,7 +43,7 @@ def test_sync_quotes_overlays_latest_price(session, monkeypatch) -> None:
         code="510300",
         name="沪深300ETF",
         trade_date=date(2026, 10, 19),
-        quote_time=datetime(2026, 10, 19, 14, 35),
+        quote_time=datetime(2026, 10, 19, 14, 35, 18),
         price=4.5,
         prev_close=4.0,
         open=4.1,
@@ -70,6 +70,6 @@ def test_sync_quotes_overlays_latest_price(session, monkeypatch) -> None:
         assert detail.status_code == 200
         body = detail.json()
         assert body["price"] == 4.5
-        assert body["quote_time"].startswith("2026-10-19T14:35")
+        assert body["quote_time"] == "2026-10-19T14:35:18+08:00"
     finally:
         app.dependency_overrides.clear()

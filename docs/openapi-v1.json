@@ -3699,6 +3699,114 @@
         "title": "GenerateResponse",
         "type": "object"
       },
+      "GoldQuote": {
+        "properties": {
+          "change": {
+            "title": "Change",
+            "type": "number"
+          },
+          "change_pct": {
+            "title": "Change Pct",
+            "type": "number"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "currency_symbol": {
+            "title": "Currency Symbol",
+            "type": "string"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "market_label": {
+            "title": "Market Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open"
+          },
+          "prev_close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Close"
+          },
+          "price": {
+            "title": "Price",
+            "type": "number"
+          },
+          "quote_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Time"
+          },
+          "source": {
+            "default": "eastmoney",
+            "title": "Source",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "market_label",
+          "unit",
+          "currency_symbol",
+          "price",
+          "change",
+          "change_pct"
+        ],
+        "title": "GoldQuote",
+        "type": "object"
+      },
       "GridTargetLite": {
         "properties": {
           "distance_pct": {
@@ -4424,6 +4532,88 @@
         "title": "LogoutResponse",
         "type": "object"
       },
+      "MarketIndexQuote": {
+        "properties": {
+          "change": {
+            "title": "Change",
+            "type": "number"
+          },
+          "change_pct": {
+            "title": "Change Pct",
+            "type": "number"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "number"
+          },
+          "quote_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Time"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "turnover_billion": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnover Billion"
+          }
+        },
+        "required": [
+          "code",
+          "symbol",
+          "name",
+          "price",
+          "change",
+          "change_pct"
+        ],
+        "title": "MarketIndexQuote",
+        "type": "object"
+      },
       "MarketOverview": {
         "properties": {
           "advancing": {
@@ -4519,6 +4709,35 @@
           "note"
         ],
         "title": "MarketOverview",
+        "type": "object"
+      },
+      "MarketPulse": {
+        "properties": {
+          "gold": {
+            "items": {
+              "$ref": "#/components/schemas/GoldQuote"
+            },
+            "title": "Gold",
+            "type": "array"
+          },
+          "indices": {
+            "items": {
+              "$ref": "#/components/schemas/MarketIndexQuote"
+            },
+            "title": "Indices",
+            "type": "array"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "updated_at",
+          "gold",
+          "indices"
+        ],
+        "title": "MarketPulse",
         "type": "object"
       },
       "MetricsOut": {
@@ -11875,6 +12094,27 @@
           }
         },
         "summary": "重点 ETF 市场概览",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/api/v1/market/pulse": {
+      "get": {
+        "operationId": "market_pulse_api_v1_market_pulse_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketPulse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "实时金价与核心大盘指数行情",
         "tags": [
           "market"
         ]
