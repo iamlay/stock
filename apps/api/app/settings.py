@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     ios_member_yearly_product_id: str = "com.stocklab.sub.yearly"
     ios_member_yearly_price_cny: float = 90.0
     apple_iap_verify_jws: bool = False
+    apple_signin_verify_jwt: bool | None = None
     apns_team_id: str = ""
     apns_key_id: str = ""
     apns_private_key_pem: str = ""

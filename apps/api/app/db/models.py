@@ -211,6 +211,9 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(
         String(255), nullable=True, unique=True, index=True
     )
+    apple_sub: Mapped[str | None] = mapped_column(
+        String(128), nullable=True, unique=True, index=True
+    )
     password_hash: Mapped[str | None] = mapped_column(String(255))
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     token_version: Mapped[int] = mapped_column(
@@ -929,3 +932,28 @@ class AppleSubscription(TimestampMixin, Base):
     environment: Mapped[str] = mapped_column(String(16), nullable=False, default="Production")
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     raw: Mapped[dict] = mapped_column(JSONType, nullable=False, default=dict)
+
+
+class ConversionEvent(Base):
+    """First-party conversion funnel telemetry (no PII or private portfolio amounts)."""
+
+    __tablename__ = "conversion_events"
+    __table_args__ = (
+        Index("ix_conversion_events_name_created", "event_name", "created_at"),
+        Index("ix_conversion_events_device_created", "device_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_name: Mapped[str] = mapped_column(String(32), nullable=False)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    device_id: Mapped[str | None] = mapped_column(String(64))
+    entry_point: Mapped[str | None] = mapped_column(String(64))
+    feature: Mapped[str | None] = mapped_column(String(32))
+    plan_id: Mapped[str | None] = mapped_column(String(32))
+    platform: Mapped[str] = mapped_column(String(16), nullable=False, default="ios")
+    extra: Mapped[dict] = mapped_column(JSONType, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

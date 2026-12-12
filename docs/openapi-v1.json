@@ -1183,6 +1183,16 @@
       },
       "AppFeatureFlags": {
         "properties": {
+          "apple_sign_in_enabled": {
+            "default": true,
+            "title": "Apple Sign In Enabled",
+            "type": "boolean"
+          },
+          "registration_invite_required": {
+            "default": false,
+            "title": "Registration Invite Required",
+            "type": "boolean"
+          },
           "show_redeem_entry": {
             "title": "Show Redeem Entry",
             "type": "boolean"
@@ -1240,6 +1250,81 @@
           "entitlement_token"
         ],
         "title": "AppleGuestVerifyOut",
+        "type": "object"
+      },
+      "AppleLoginRequest": {
+        "properties": {
+          "device_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id"
+          },
+          "device_name": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "format": "email",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "full_name": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "identity_token": {
+            "maxLength": 8192,
+            "minLength": 20,
+            "title": "Identity Token",
+            "type": "string"
+          },
+          "invite_code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invite Code"
+          }
+        },
+        "required": [
+          "identity_token"
+        ],
+        "title": "AppleLoginRequest",
         "type": "object"
       },
       "AppleVerifyIn": {
@@ -2146,6 +2231,134 @@
         "title": "Consent",
         "type": "object"
       },
+      "ConversionEventIn": {
+        "properties": {
+          "device_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id"
+          },
+          "entry_point": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Point"
+          },
+          "event_name": {
+            "enum": [
+              "paywall_view",
+              "trial_claimed",
+              "purchase_clicked",
+              "purchase_succeeded"
+            ],
+            "title": "Event Name",
+            "type": "string"
+          },
+          "feature": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feature"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id"
+          },
+          "platform": {
+            "default": "ios",
+            "enum": [
+              "ios",
+              "web"
+            ],
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_name"
+        ],
+        "title": "ConversionEventIn",
+        "type": "object"
+      },
+      "ConversionEventOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recorded",
+          "id"
+        ],
+        "title": "ConversionEventOut",
+        "type": "object"
+      },
+      "ConversionFunnelSummaryOut": {
+        "properties": {
+          "by_entry_point": {
+            "items": {
+              "$ref": "#/components/schemas/EntryPointBreakdownOut"
+            },
+            "title": "By Entry Point",
+            "type": "array"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "since": {
+            "title": "Since",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/FunnelStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "days",
+          "since",
+          "steps",
+          "by_entry_point"
+        ],
+        "title": "ConversionFunnelSummaryOut",
+        "type": "object"
+      },
       "CreateAccount": {
         "additionalProperties": false,
         "properties": {
@@ -2521,6 +2734,39 @@
           "password"
         ],
         "title": "EmailLoginRequest",
+        "type": "object"
+      },
+      "EntryPointBreakdownOut": {
+        "properties": {
+          "entry_point": {
+            "title": "Entry Point",
+            "type": "string"
+          },
+          "paywall_views": {
+            "title": "Paywall Views",
+            "type": "integer"
+          },
+          "purchases_clicked": {
+            "title": "Purchases Clicked",
+            "type": "integer"
+          },
+          "purchases_succeeded": {
+            "title": "Purchases Succeeded",
+            "type": "integer"
+          },
+          "trials_claimed": {
+            "title": "Trials Claimed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entry_point",
+          "paywall_views",
+          "trials_claimed",
+          "purchases_clicked",
+          "purchases_succeeded"
+        ],
+        "title": "EntryPointBreakdownOut",
         "type": "object"
       },
       "EquityOut": {
@@ -3367,6 +3613,29 @@
           "sent"
         ],
         "title": "ForgotPasswordResponse",
+        "type": "object"
+      },
+      "FunnelStepOut": {
+        "properties": {
+          "event_name": {
+            "title": "Event Name",
+            "type": "string"
+          },
+          "total_events": {
+            "title": "Total Events",
+            "type": "integer"
+          },
+          "unique_actors": {
+            "title": "Unique Actors",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "event_name",
+          "total_events",
+          "unique_actors"
+        ],
+        "title": "FunnelStepOut",
         "type": "object"
       },
       "GenerateRequest": {
@@ -7678,6 +7947,11 @@
             "title": "Entitlements",
             "type": "object"
           },
+          "has_password": {
+            "default": true,
+            "title": "Has Password",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -8160,6 +8434,56 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/analytics/funnel": {
+      "get": {
+        "operationId": "get_conversion_funnel_api_v1_admin_analytics_funnel_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversionFunnelSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "管理端查询核心付费转化漏斗汇总",
+        "tags": [
+          "mobile"
+        ]
+      }
+    },
     "/api/v1/admin/apns/probe": {
       "post": {
         "operationId": "probe_apns_api_v1_admin_apns_probe_post",
@@ -10235,6 +10559,52 @@
         ]
       }
     },
+    "/api/v1/analytics/events": {
+      "post": {
+        "operationId": "record_conversion_event_api_v1_analytics_events_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversionEventIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversionEventOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "上报付费转化漏斗事件（不含个人隐私或持仓金额）",
+        "tags": [
+          "mobile"
+        ]
+      }
+    },
     "/api/v1/app/config": {
       "get": {
         "operationId": "get_app_config_api_v1_app_config_get",
@@ -10379,6 +10749,47 @@
           }
         },
         "summary": "手机号登录",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/login/apple": {
+      "post": {
+        "operationId": "login_with_apple_api_v1_auth_login_apple_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sign in with Apple 一键登录",
         "tags": [
           "auth"
         ]

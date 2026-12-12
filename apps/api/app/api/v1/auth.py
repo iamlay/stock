@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import hmac
 import logging
 from datetime import UTC, datetime, timedelta
@@ -45,6 +46,7 @@ from app.security import (
     verify_code,
     verify_password,
 )
+from app.services.apple_auth import AppleAuthError, verify_apple_identity_token
 from app.services.apple_iap import apple_account_token_for_user
 from app.services.email import (
     EmailNotConfigured,
@@ -106,11 +108,21 @@ class EmailLoginRequest(BaseModel):
     device_name: str | None = Field(default=None, max_length=64)
 
 
+class AppleLoginRequest(BaseModel):
+    identity_token: str = Field(min_length=20, max_length=8192)
+    email: EmailStr | None = None
+    full_name: str | None = Field(default=None, max_length=64)
+    invite_code: str | None = Field(default=None, max_length=64)
+    device_id: str | None = Field(default=None, max_length=64)
+    device_name: str | None = Field(default=None, max_length=64)
+
+
 class UserOut(BaseModel):
     id: int
     phone: str | None
     email: str | None
     email_verified: bool
+    has_password: bool = True
     role: str
     plan: str
     plan_expires_at: str | None
@@ -212,6 +224,7 @@ def _user_out(user: User) -> UserOut:
         phone=user.phone,
         email=user.email,
         email_verified=user.email_verified_at is not None,
+        has_password=bool(user.password_hash),
         role=user.role,
         plan=user.plan,
         plan_expires_at=entitlements_for(user)["expires_at"],
@@ -824,6 +837,7 @@ def delete_me(
 
     # Anonymize the user row while preserving financial audit foreign keys (orders/redeem codes).
     user.email = None
+    user.apple_sub = None
     user.phone = None
     user.password_hash = None
     user.email_verified_at = None
@@ -860,3 +874,116 @@ def claim_trial(
         session.rollback()
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return _user_out(user)
+
+
+@router.post(
+    "/auth/login/apple",
+    response_model=TokenResponse,
+    summary="Sign in with Apple 一键登录",
+)
+def login_with_apple(
+    payload: AppleLoginRequest,
+    request: Request,
+    response: Response,
+    session: Annotated[Session, Depends(get_session)],
+) -> TokenResponse:
+    check_rate_limit(
+        session,
+        key=rate_limit_key("apple_login_ip", client_ip(request)),
+        limit=30,
+        window_seconds=900,
+        message="登录尝试过于频繁，请稍后再试",
+    )
+    try:
+        claims = verify_apple_identity_token(payload.identity_token)
+    except AppleAuthError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(exc),
+        ) from exc
+
+    now = datetime.now(UTC)
+    user = session.scalar(select(User).where(User.apple_sub == claims.sub))
+    if user is not None and user.status != "active":
+        raise HTTPException(status_code=403, detail="账号已停用")
+
+    # Link existing account if Apple verified ownership of the same email address.
+    if user is None and claims.email and claims.email_verified:
+        existing_by_email = session.scalar(select(User).where(User.email == claims.email))
+        if existing_by_email is not None:
+            if existing_by_email.status != "active":
+                raise HTTPException(status_code=403, detail="账号已停用")
+            if (
+                existing_by_email.apple_sub is not None
+                and existing_by_email.apple_sub != claims.sub
+            ):
+                raise HTTPException(status_code=409, detail="该邮箱已绑定其他 Apple 账号")
+            existing_by_email.apple_sub = claims.sub
+            if existing_by_email.email_verified_at is None:
+                existing_by_email.email_verified_at = now
+            user = existing_by_email
+
+    if user is None:
+        sub_digest = hashlib.sha256(claims.sub.encode()).hexdigest()[:16]
+        fallback_email = f"apple-{sub_digest}@appleid.stocklab.local"
+        resolved_email = (
+            claims.email
+            or (str(payload.email).strip().lower() if payload.email else None)
+            or fallback_email
+        )
+        email_taken = session.scalar(select(User).where(User.email == resolved_email))
+        if email_taken is not None:
+            resolved_email = fallback_email
+
+        invite_ok = False
+        used_invite = None
+        if payload.invite_code:
+            if settings.registration_invite_code and hmac.compare_digest(
+                payload.invite_code, settings.registration_invite_code
+            ):
+                invite_ok = True
+            else:
+                try:
+                    used_invite = consume_invite_code(
+                        session,
+                        payload.invite_code,
+                        email=resolved_email,
+                        phone=None,
+                    )
+                    invite_ok = True
+                except ValueError as exc:
+                    raise HTTPException(status_code=403, detail=str(exc)) from exc
+        if settings.registration_invite_required and not invite_ok:
+            raise HTTPException(status_code=403, detail="当前需要邀请码才可注册新账号")
+
+        user = User(
+            email=resolved_email,
+            apple_sub=claims.sub,
+            email_verified_at=now,
+            role="member",
+            plan="free",
+        )
+        session.add(user)
+        session.flush()
+        if used_invite is not None:
+            session.add(
+                InviteUsage(
+                    code=used_invite.code,
+                    user_id=user.id,
+                    email=resolved_email,
+                    phone=None,
+                    ip=client_ip(request),
+                )
+            )
+
+    user.last_login_at = now
+    session.flush()
+    raw_refresh, _ = _issue_refresh_token(
+        session,
+        user,
+        device_id=payload.device_id,
+        device_name=payload.device_name or "iOS",
+    )
+    session.commit()
+    session.refresh(user)
+    return _token_response(user, response, refresh_token=raw_refresh)
