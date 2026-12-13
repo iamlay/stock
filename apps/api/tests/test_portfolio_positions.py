@@ -154,7 +154,7 @@ def test_signed_and_zero_balances(ledger, basis, cost, expected):
         dict(cost="1e3"),
         dict(fees="5"),
         dict(event_date="2999-01-01"),
-        dict(code="510300"),
+        dict(code="007000"),
         dict(cost="999999999999", quantity="999999999999"),
     ],
 )
@@ -255,9 +255,18 @@ def test_preview_tampering_stale_and_ownership(ledger):
     call(ledger, "position-confirm", dict(entry=data, preview_token=before["preview_token"]), 409)
 
 
-def test_search_all_stocks_without_quotes_and_wildcards(ledger):
+def test_search_all_stocks_and_etfs_without_quotes_and_wildcards(ledger):
     assert call(ledger, "stock-search", {"query": "招商"})["items"][0]["code"] == "600036"
-    assert call(ledger, "stock-search", {"query": "510300"})["items"] == []
+    etf_items = call(ledger, "stock-search", {"query": "510300"})["items"]
+    assert len(etf_items) == 1 and etf_items[0]["instrument_type"] == "etf"
+    saved_etf = save(
+        ledger,
+        input_data(code="510300", kind="snapshot", quantity="1000", cost="3.85", basis="weighted"),
+    )
+    etf_pos = next(p for p in saved_etf["positions"] if p["code"] == "510300")
+    assert etf_pos["instrument_type"] == "etf"
+    assert "ETF" in etf_pos["industry"]
+    assert call(ledger, "stock-search", {"query": "007000"})["items"] == []
     assert call(ledger, "stock-search", {"query": "%"})["items"] == []
 
 

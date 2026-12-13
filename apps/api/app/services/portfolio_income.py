@@ -846,6 +846,19 @@ def income_home(session: Session, user_id: int, account_id: str, year: int) -> d
         (Decimal(row.net_amount) for row in receipts if row.received_date.year == year),
         ZERO,
     )
+    prev_year_received = sum(
+        (Decimal(row.net_amount) for row in receipts if row.received_date.year == year - 1),
+        ZERO,
+    )
+    yoy_pct = (
+        float(
+            ((year_received - prev_year_received) / prev_year_received * Decimal(100)).quantize(
+                Decimal("0.1"), rounding=ROUND_HALF_UP
+            )
+        )
+        if prev_year_received > ZERO
+        else None
+    )
     year_pending = sum(
         (
             max(Decimal(row.gross_amount) - received_by_entitlement.get(row.id, ZERO), ZERO)
@@ -879,6 +892,8 @@ def income_home(session: Session, user_id: int, account_id: str, year: int) -> d
         "as_of": datetime.now(UTC).isoformat(),
         "summary": {
             "received": _text(year_received),
+            "prev_year_received": _text(prev_year_received),
+            "yoy_pct": yoy_pct,
             "pending": _text(year_pending),
             "proposal": _text(year_proposal),
             "contract_pending": _text(

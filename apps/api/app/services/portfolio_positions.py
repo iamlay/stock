@@ -18,10 +18,15 @@ import jwt
 from sqlalchemy import func, or_, select
 
 from app.db.models import (
+    EtfProfile,
+    IndexValuation,
     Instrument,
+    MarketDaily,
     PortfolioEntry,
     PortfolioReviewRange,
+    RealtimeQuote,
     StockMetric,
+    StockProfile,
     StockRealtimeQuote,
 )
 from app.services import portfolio as accounts
@@ -257,6 +262,7 @@ def stock_out(stock):
         code=stock.code,
         name=stock.name,
         exchange=stock.exchange,
+        instrument_type=stock.type,
         currency="CNY",
         is_active=stock.is_active,
         listed_on=stock.listed_on,
@@ -268,12 +274,12 @@ def search(session, user_id, account_id, term):
     term = text_input(term).strip()
     if not term or len(term) > 64:
         return {"items": []}
-    # Escape wildcards; don't filter on quote availability or research watchlists.
+    # Escape wildcards; include both A-share stocks and on-exchange ETFs.
     term = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     rows = session.scalars(
         select(Instrument)
         .where(
-            Instrument.type == "stock",
+            Instrument.type.in_(["stock", "etf"]),
             func.upper(Instrument.exchange).in_(["SH", "SZ", "BJ", "SSE", "SZSE", "BSE"]),
             or_(
                 Instrument.code.ilike(f"%{term}%", escape="\\"),
@@ -302,6 +308,15 @@ def quote_reference(session, code):
             source="stock_realtime_quotes",
             time_label="报价时间",
         )
+    etf_quote = session.get(RealtimeQuote, code)
+    if etf_quote and etf_quote.price > 0:
+        stamp = etf_quote.quote_time
+        return dict(
+            price=string(Decimal(etf_quote.price)),
+            at=stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC),
+            source="realtime_quotes",
+            time_label="报价时间",
+        )
     metric = session.get(StockMetric, code)
     if metric and metric.price is not None and metric.price > 0:
         stamp = metric.updated_at
@@ -311,7 +326,40 @@ def quote_reference(session, code):
             source="stock_metrics",
             time_label="行情快照更新时间",
         )
+    bar = session.scalar(
+        select(MarketDaily)
+        .where(MarketDaily.code == code)
+        .order_by(MarketDaily.trade_date.desc())
+        .limit(1)
+    )
+    if bar and bar.close is not None and bar.close > 0:
+        stamp = bar.ingested_at
+        return dict(
+            price=string(Decimal(bar.close)),
+            at=stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC),
+            source="market_daily",
+            time_label="日线收盘更新时间",
+        )
     return None
+
+
+def _instrument_industry_and_etf_yield(session, stock: Instrument | None, code: str):
+    if stock and stock.type == "etf":
+        etf_prof = session.get(EtfProfile, code)
+        label = f"{etf_prof.category}ETF" if etf_prof and etf_prof.category else "场内ETF"
+        idx_yield = None
+        if etf_prof and etf_prof.valuation_index:
+            val = session.scalar(
+                select(IndexValuation)
+                .where(IndexValuation.index_code == etf_prof.valuation_index)
+                .order_by(IndexValuation.trade_date.desc())
+                .limit(1)
+            )
+            if val and val.dividend_yield is not None and val.dividend_yield > 0:
+                idx_yield = Decimal(val.dividend_yield)
+        return label, idx_yield
+    prof = session.get(StockProfile, code)
+    return (prof.industry if prof and prof.industry else "其他行业"), None
 
 
 def position_preferences(rows):
@@ -339,8 +387,15 @@ def _holdings(session, user_id, account_id):
     missing = 0
     for p in positions:
         stock = session.get(Instrument, p["code"])
+        inst_type = stock.type if stock else "stock"
+        industry_label, etf_idx_yield = _instrument_industry_and_etf_yield(
+            session, stock, p["code"]
+        )
         p.update(
-            name=stock.name if stock else p["code"], preferences=prefs.get(p["code"], DEFAULT_PREFS)
+            name=stock.name if stock else p["code"],
+            instrument_type=inst_type,
+            industry=industry_label,
+            preferences=prefs.get(p["code"], DEFAULT_PREFS),
         )
         quote = quote_reference(session, p["code"])
         q = Decimal(p["quantity"])
@@ -354,6 +409,22 @@ def _holdings(session, user_id, account_id):
                 known_value += q * price
         p["forecast"] = history_reference(session, p["code"], p["preferences"], q)
         annual = p["forecast"]["annual_per_share"]
+        if (
+            annual is None
+            and inst_type == "etf"
+            and etf_idx_yield is not None
+            and price is not None
+            and p["preferences"].get("forecast") != "skip"
+        ):
+            per_share_est = price * etf_idx_yield / Decimal(100)
+            annual = string(per_share_est)
+            p["forecast"] = {
+                **p["forecast"],
+                "status": "etf_index_yield_reference",
+                "note": "按跟踪指数最新股息率折算年度现金分红参考（场内ETF分红免征红利税）",
+                "annual_per_share": annual,
+                "annual_amount": string(q * per_share_est),
+            }
         p["price_yield"] = (
             string(Decimal(annual) / price * 100) if annual is not None and price else None
         )
@@ -415,10 +486,10 @@ def prepare(session, user_id, account_id, data, rows):
     stock = session.get(Instrument, code)
     if (
         not stock
-        or stock.type != "stock"
+        or stock.type not in {"stock", "etf"}
         or stock.exchange.upper() not in {"SH", "SZ", "BJ", "SSE", "SZSE", "BSE"}
     ):
-        fail("unsupported_stock", "请选择系统收录的A股股票")
+        fail("unsupported_stock", "请选择系统收录的A股股票或场内ETF")
     day = date.fromisoformat(data["event_date"])
     if day > today() or (stock.listed_on and day < stock.listed_on):
         fail("invalid_date", "日期不能晚于今天或早于上市日")

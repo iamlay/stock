@@ -271,10 +271,10 @@ def add_entry(session, user_id, account_id, payload):
     instrument = session.get(Instrument, code)
     if (
         not instrument
-        or instrument.type != "stock"
+        or instrument.type not in {"stock", "etf"}
         or instrument.exchange.upper() not in {"SH", "SZ", "BJ", "SSE", "SZSE", "BSE"}
     ):
-        fail("unsupported_stock", "请选择系统中已有的A股股票代码，暂不支持ETF及其他市场")
+        fail("unsupported_stock", "请选择系统中已有的A股股票或场内ETF代码")
     day = date.fromisoformat(payload["event_date"])
     if day > datetime.now(ZoneInfo("Asia/Shanghai")).date():
         fail("future_trade", "不能录入未来日期的成交或持仓")

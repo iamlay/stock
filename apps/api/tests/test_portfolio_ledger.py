@@ -27,7 +27,8 @@ def ledger(clients, session):
         [
             Instrument(code="600036", name="招商银行", type="stock", exchange="SH"),
             Instrument(code="000001", name="平安银行", type="stock", exchange="SZ"),
-            Instrument(code="510300", name="ETF", type="etf", exchange="SH"),
+            Instrument(code="510300", name="沪深300ETF", type="etf", exchange="SH"),
+            Instrument(code="007000", name="海外样本", type="fund", exchange="HK"),
         ]
     )
     session.commit()
@@ -268,7 +269,7 @@ def test_adjustment_requires_evidence_and_marks_incomplete(ledger):
         {"event_date": "2999-01-01"},
         {"event_date": 1000},
         {"event_date": "2025-01-01T00:00:00"},
-        {"code": "510300"},
+        {"code": "007000"},
         {"code": "999999"},
         {"quantity": "0"},
         {"history_status": "full_history"},
