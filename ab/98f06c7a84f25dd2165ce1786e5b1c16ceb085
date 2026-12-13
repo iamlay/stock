@@ -1,0 +1,14 @@
+apps/web/next.config.ts
+  h_523b24c2ba7179 7-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ab98f06c7a84f25dd2165ce1786e5b1c16ceb085",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
