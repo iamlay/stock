@@ -1,0 +1,22 @@
+apps/api/app/services/portfolio_income.py
+  h_523b24c2ba7179 849-861,895-896
+apps/api/app/services/portfolio_ledger.py
+  h_523b24c2ba7179 274,277
+apps/api/app/services/portfolio_positions.py
+  h_523b24c2ba7179 21-22,24,27,29,265,277,282,311-319,329-342,346-364,390-393,395-398,412-427,489,492
+apps/api/tests/test_portfolio_ledger.py
+  h_523b24c2ba7179 30-31,272
+apps/api/tests/test_portfolio_positions.py
+  h_523b24c2ba7179 157,258,260-269
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7e05fb103d5e7404250f00fc037ffb912d3a6a29",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
