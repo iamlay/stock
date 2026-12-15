@@ -1,0 +1,100 @@
+apps/api/alembic/versions/e5f6a7b8c9d0_portfolio_fee_settings.py
+  h_523b24c2ba7179 1-32
+apps/api/app/api/v1/etfs.py
+  h_523b24c2ba7179 22,178-184
+apps/api/app/api/v1/portfolio.py
+  h_523b24c2ba7179 31,33,126-142,243-269,522,584-614,677-764
+apps/api/app/api/v1/stock_watchlist.py
+  h_523b24c2ba7179 12-19,35,84-90,151-160,162-164,166,197-202,204-205,211-212
+apps/api/app/api/v1/stocks.py
+  h_523b24c2ba7179 8,21,32,187-239,259-271,276,278-298,306-307,333,426-428,430-433,460-466,515-517,520,522,524-530,533,540,619,628-630,685,695-697,793,818,892-913,944-946,950-952,1005-1007,1032-1034
+apps/api/app/db/models.py
+  h_523b24c2ba7179 673
+apps/api/app/services/portfolio.py
+  h_523b24c2ba7179 7,10,29-192,256,268-290
+apps/api/app/services/portfolio_backfill.py
+  h_523b24c2ba7179 1-413
+apps/api/app/services/portfolio_dividend_reference.py
+  h_523b24c2ba7179 139-140
+apps/api/app/services/portfolio_income.py
+  h_523b24c2ba7179 26,978-983,994-995,998-1002
+apps/api/app/services/portfolio_positions.py
+  h_523b24c2ba7179 12,15,22,45-49,54,110,142-143,192,236,315-324,327,331,334,338,345-360,363,410-419,422,437-476,522-535,537-539,555,626-634,645-646,731-733,819-925
+apps/api/app/services/quote_freshness.py
+  h_523b24c2ba7179 1-50
+apps/api/app/services/stock_dca_backtest.py
+  h_523b24c2ba7179 1-378
+apps/api/tests/test_portfolio_dividend_reference.py
+  h_523b24c2ba7179 212,216-226
+apps/api/tests/test_portfolio_positions.py
+  h_523b24c2ba7179 155-156,397-488
+apps/api/tests/test_portfolio_xiji_features.py
+  h_523b24c2ba7179 1-333
+apps/api/tests/test_stock_realtime_quotes.py
+  h_523b24c2ba7179 1-2,4,6,9-20,68-173
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/archive/page.tsx
+  h_523b24c2ba7179 5,7,31,34,38-45,175-176,272-273
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/backfill/page.tsx
+  h_523b24c2ba7179 1-22
+apps/web/app/api/stock-kline/route.ts
+  h_523b24c2ba7179 1-80
+apps/web/components/dividend-archive-stock-switcher.tsx
+  h_523b24c2ba7179 1-103
+apps/web/components/portfolio-cost-basis-dialog.tsx
+  h_523b24c2ba7179 1-117
+apps/web/components/portfolio-dividend-add.tsx
+  h_523b24c2ba7179 9-17,37-42,64,66-72,74-76,81,122,124-137,213-215,259-275,279-282,287-296,364-380
+apps/web/components/portfolio-dividend-backfill.tsx
+  h_523b24c2ba7179 1-535
+apps/web/components/portfolio-dividend-records.tsx
+  h_523b24c2ba7179 126,142-150
+apps/web/components/portfolio-edit-position-panel.tsx
+  h_523b24c2ba7179 1-685
+apps/web/components/portfolio-fee-settings-dialog.tsx
+  h_523b24c2ba7179 1-453
+apps/web/components/portfolio-income.tsx
+  h_523b24c2ba7179 7-14,91-95,110,176,239-246,345-367,411-430,435-445,447,449-452,456,517-537
+apps/web/components/portfolio-ledger.tsx
+  h_523b24c2ba7179 30-32,65-68,220-245,257-260,378-395,620-629
+apps/web/components/portfolio-metric-help-dialog.tsx
+  h_523b24c2ba7179 1-225
+apps/web/components/portfolio-position-detail.tsx
+  h_523b24c2ba7179 6,8-12,17,20-27,38-50,67-69,81-91,93-101,108-121,125-128,134-135,140-152,162-163,166-168,180-182,184,186-187,191,196,200,203,207,209-213,216-217,236,238,243-273,276-286,288-290,293-297,300,302-312,322-324,327,332,335,337-357,360-366,368-369,371-384,387,389,393,396,402,408,413-419,423-424,427-479,482-488,493,498,500-506,511,516-527,529-531,533-534,537,541-547,549-551,554-555,557,559-565,567-569,571-572,577,579-584,587,591,595,597-598,600,606-614
+apps/web/components/portfolio-position-evidence.tsx
+  h_523b24c2ba7179 2-3,22,29-38,56,132-135
+apps/web/components/portfolio-position-form.tsx
+  h_523b24c2ba7179 23-32,48-49,61-62,77,111-119,122-124,126-131,168-172,176,182-188,191-223,242,250,278,436-438,524-526,530-531,535,537,560,594-609,611,617-625,628-646,689-697,709-721,723,736,738,746,754,886-889,930-931,934-938,1004-1028
+apps/web/components/stock-dca-backtest-simulator.tsx
+  h_523b24c2ba7179 1-293
+apps/web/lib/portfolio-fees.ts
+  h_523b24c2ba7179 1-194
+apps/web/lib/portfolio-fifo-tax.ts
+  h_523b24c2ba7179 1-123
+apps/web/lib/portfolio-positions.ts
+  h_523b24c2ba7179 1-2,40,84-85,91-93,110-112,140,151,194
+apps/web/lib/portfolio-xiji-fallback.ts
+  h_523b24c2ba7179 1-720
+apps/web/lib/portfolio.ts
+  h_523b24c2ba7179 2,4-6,14
+apps/web/lib/stocks.ts
+  h_523b24c2ba7179 1-4,6-7,335-424
+apps/web/package.json
+  h_523b24c2ba7179 15-17
+apps/web/tests/portfolio-fees.test.ts
+  h_523b24c2ba7179 1-94
+apps/web/tests/portfolio-fifo-tax.test.ts
+  h_523b24c2ba7179 1-89
+docs/openapi-v1.json
+  h_523b24c2ba7179 1523-1640,3458-3470,4666-4742,6984,6986-6991,6993-7021,7030,7032,7041,7043-7111,7120,7122-7130,7139,7141-7324,8491-8522,13361-13466,13576-13755,14300-14354,15315-15366
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b28ceab61f18fd7b49c56658f1cc3e4ce8dbb572",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
