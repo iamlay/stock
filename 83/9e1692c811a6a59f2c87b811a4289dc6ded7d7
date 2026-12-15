@@ -1,0 +1,14 @@
+.github/workflows/db-migrate.yml
+  h_523b24c2ba7179 69,74,77-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "839e1692c811a6a59f2c87b811a4289dc6ded7d7",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
