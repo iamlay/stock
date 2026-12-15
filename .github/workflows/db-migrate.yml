@@ -1,0 +1,177 @@
+name: DB Migrate (One-Time)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type MIGRATE to confirm copying STOCKLAB_DATABASE_URL -> MIGRATE_TARGET_DATABASE_URL"
+        required: true
+        type: string
+      allow_overwrite:
+        description: "Allow restoring into a target DB that already has tables in public schema"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: db-migrate
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Validate confirmation
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.confirm }}" != "MIGRATE" ]; then
+            echo "::error::Please type MIGRATE in the confirm input to run this workflow."
+            exit 1
+          fi
+
+      - name: Install PostgreSQL 18 client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates gnupg lsb-release
+          sudo install -d /usr/share/postgresql-common/pgdg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /tmp/pgdg.asc
+          sudo rm -f /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
+          sudo gpg --batch --yes --dearmor \
+            -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg \
+            /tmp/pgdg.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-18
+          /usr/lib/postgresql/18/bin/pg_dump --version
+
+      - name: Dump, restore, and verify row counts
+        env:
+          SRC_RAW: ${{ secrets.STOCKLAB_DATABASE_URL }}
+          DST_RAW: ${{ secrets.MIGRATE_TARGET_DATABASE_URL }}
+          ALLOW_OVERWRITE: ${{ inputs.allow_overwrite }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f migrate.dump src_counts.txt dst_counts.txt' EXIT
+
+          if [ -z "${SRC_RAW:-}" ]; then
+            echo "::error::Missing repository secret STOCKLAB_DATABASE_URL (source DB)"
+            exit 1
+          fi
+          if [ -z "${DST_RAW:-}" ]; then
+            echo "::error::Missing repository secret MIGRATE_TARGET_DATABASE_URL (new target DB)"
+            exit 1
+          fi
+
+          normalize_url() {
+            local url="$1"
+            url="${url#\'}"
+            url="${url%\'}"
+            url="${url#\"}"
+            url="${url%\"}"
+            url="${url/postgresql+psycopg:\/\//postgresql:\/\/}"
+            url="${url/postgres:\/\//postgresql:\/\/}"
+            if [[ "$url" != *"sslmode="* ]]; then
+              if [[ "$url" == *"?"* ]]; then
+                url="${url}&sslmode=require"
+              else
+                url="${url}?sslmode=require"
+              fi
+            fi
+            printf '%s' "$url"
+          }
+
+          SRC_URL="$(normalize_url "$SRC_RAW")"
+          DST_URL="$(normalize_url "$DST_RAW")"
+
+          if [ "$SRC_URL" = "$DST_URL" ]; then
+            echo "::error::Source and target database URLs are identical; aborting."
+            exit 1
+          fi
+
+          export PGSSLMODE=require
+          export PGCONNECT_TIMEOUT=30
+          PG_BIN="/usr/lib/postgresql/18/bin"
+
+          echo "Source PG version: $("$PG_BIN/psql" "$SRC_URL" -Atc "SHOW server_version;")"
+          echo "Target PG version: $("$PG_BIN/psql" "$DST_URL" -Atc "SHOW server_version;")"
+
+          target_tables="$("$PG_BIN/psql" "$DST_URL" -Atc "SELECT count(*) FROM pg_tables WHERE schemaname = 'public';")"
+          echo "Existing public tables in target DB: ${target_tables}"
+          if [ "$target_tables" != "0" ] && [ "$ALLOW_OVERWRITE" != "true" ]; then
+            echo "::error::Target DB already contains ${target_tables} table(s). Check that MIGRATE_TARGET_DATABASE_URL points to the NEW empty Postgres, or enable allow_overwrite."
+            exit 1
+          fi
+
+          echo "=== Step 1: pg_dump from source ==="
+          ok=0
+          for attempt in 1 2 3; do
+            if "$PG_BIN/pg_dump" "$SRC_URL" \
+              --format=custom \
+              --no-owner \
+              --no-privileges \
+              --file=migrate.dump; then
+              ok=1
+              break
+            fi
+            echo "pg_dump attempt ${attempt} failed; retrying..."
+            sleep 5
+          done
+          if [ "$ok" != "1" ]; then
+            echo "::error::pg_dump failed after 3 attempts"
+            exit 1
+          fi
+          ls -lh migrate.dump
+
+          echo "=== Step 2: pg_restore into target ==="
+          "$PG_BIN/pg_restore" \
+            --clean \
+            --if-exists \
+            --no-owner \
+            --no-privileges \
+            --dbname "$DST_URL" \
+            migrate.dump
+
+          echo "=== Step 3: Verify exact row counts across all public tables ==="
+          count_all_tables() {
+            local db_url="$1"
+            local out_file="$2"
+            : > "$out_file"
+            local tables
+            tables="$("$PG_BIN/psql" "$db_url" -Atc "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename;")"
+            for tbl in $tables; do
+              local cnt
+              cnt="$("$PG_BIN/psql" "$db_url" -Atc "SELECT count(*) FROM public.\"${tbl}\";")"
+              printf '%s\t%s\n' "$tbl" "$cnt" >> "$out_file"
+            done
+          }
+
+          count_all_tables "$SRC_URL" src_counts.txt
+          count_all_tables "$DST_URL" dst_counts.txt
+
+          {
+            echo "## DB Migration Row Count Verification"
+            echo ""
+            echo "| Table | Source (old) | Target (new) | Match |"
+            echo "| :--- | ---: | ---: | :---: |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          mismatch=0
+          while IFS=$'\t' read -r tbl src_cnt; do
+            dst_cnt="$(awk -F'\t' -v t="$tbl" '$1 == t { print $2 }' dst_counts.txt)"
+            if [ "$src_cnt" = "$dst_cnt" ]; then
+              status="✅"
+            else
+              status="⚠️"
+              mismatch=1
+            fi
+            printf '%-35s src=%-10s dst=%-10s %s\n' "$tbl" "$src_cnt" "${dst_cnt:-MISSING}" "$status"
+            echo "| \`${tbl}\` | ${src_cnt} | ${dst_cnt:-MISSING} | ${status} |" >> "$GITHUB_STEP_SUMMARY"
+          done < src_counts.txt
+
+          if [ "$mismatch" != "0" ]; then
+            echo "::warning::Some table counts differed (possibly due to live writes during dump). Review the summary table before switching traffic."
+          else
+            echo "All public tables match 100%!"
+          fi
