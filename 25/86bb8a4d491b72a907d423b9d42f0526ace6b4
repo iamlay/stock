@@ -1,0 +1,34 @@
+apps/web/app/(app)/layout.tsx
+  h_523b24c2ba7179 2,6-8,13-14,23-30,39-50
+apps/web/app/app/page.tsx
+  h_523b24c2ba7179 1-317
+apps/web/app/page.tsx
+  h_523b24c2ba7179 6-7,99-112,313-314
+apps/web/app/sitemap.ts
+  h_523b24c2ba7179 112-117
+apps/web/components/chrome.tsx
+  h_523b24c2ba7179 8-9,164-173,175-182,223-240
+apps/web/components/ios-app-actions.tsx
+  h_523b24c2ba7179 1-187
+apps/web/components/ios-app-gallery.tsx
+  h_523b24c2ba7179 1-112
+apps/web/components/ios-app-promo-banner.tsx
+  h_523b24c2ba7179 1-78
+apps/web/components/ios-app-showcase.tsx
+  h_523b24c2ba7179 1-182
+apps/web/lib/ios-app.ts
+  h_523b24c2ba7179 1-136
+apps/web/public/ios-app/app-store-qr.svg
+  h_523b24c2ba7179 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2586bb8a4d491b72a907d423b9d42f0526ace6b4",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
