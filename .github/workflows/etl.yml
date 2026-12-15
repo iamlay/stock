@@ -2,8 +2,9 @@ name: ETL
 
 on:
   schedule:
-    # 18:30 Asia/Shanghai on weekdays
-    - cron: "30 10 * * 1-5"
+    # 18:17 Asia/Shanghai on weekdays (off-peak minute to reduce GitHub cron lag;
+    # prefer Railway Cron running `python -m etl.cli daily-all` as primary scheduler)
+    - cron: "17 10 * * 1-5"
   workflow_dispatch:
     inputs:
       full:
@@ -31,6 +32,7 @@ jobs:
         run: pip install -e apps/api
 
       - name: Run migrations
+        id: migrate
         env:
           STOCKLAB_DATABASE_URL: ${{ secrets.STOCKLAB_DATABASE_URL }}
         run: alembic -c apps/api/alembic.ini upgrade head
@@ -49,13 +51,16 @@ jobs:
           python -m etl.cli status
 
       - name: Refresh stock quotes
+        if: ${{ steps.migrate.outcome == 'success' && !cancelled() }}
         env:
           STOCKLAB_DATABASE_URL: ${{ secrets.STOCKLAB_DATABASE_URL }}
         run: |
           python -m etl.cli stock-daily
+          python -m etl.cli stock-watchlist-quotes --force || echo "::warning::stock-watchlist-quotes failed; API freshness fallback will use stock_metrics"
           python -m etl.cli stock-status
 
       - name: Watchlist alerts
+        if: ${{ steps.migrate.outcome == 'success' && !cancelled() }}
         env:
           STOCKLAB_DATABASE_URL: ${{ secrets.STOCKLAB_DATABASE_URL }}
         run: python -m app.cli stock-alerts

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 import urllib.parse
 import urllib.request
 from datetime import date, timedelta
@@ -8,7 +9,11 @@ from datetime import date, timedelta
 from etl.sources.eastmoney import DailyBar, DailySeries
 
 API = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
-USER_AGENT = "Mozilla/5.0 (compatible; StockLabETL/0.1)"
+FALLBACK_API = "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get"
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+)
 
 
 def symbol_for(code: str) -> str:
@@ -45,18 +50,44 @@ def parse_qfqday(code: str, name: str, rows: list[list[str]]) -> DailySeries:
     return DailySeries(code=code, name=name, bars=bars, source="tencent")
 
 
-def _fetch_chunk(code: str, start: date, end: date, timeout: int) -> list[list[str]]:
+def _fetch_from_endpoint(
+    endpoint: str, code: str, start: date, end: date, timeout: int
+) -> list[list[str]]:
     params = f"{symbol_for(code)},day,{start.isoformat()},{end.isoformat()},800,qfq"
     query = urllib.parse.urlencode({"param": params})
     request = urllib.request.Request(
-        f"{API}?{query}",
+        f"{endpoint}?{query}",
         headers={"User-Agent": USER_AGENT, "Referer": "https://gu.qq.com/"},
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         payload = json.load(response)
     data = payload.get("data") or {}
     node = data.get(symbol_for(code)) or {}
-    return list(node.get("qfqday") or node.get("day") or [])
+    raw_rows = list(node.get("qfqday") or node.get("day") or [])
+    start_iso, end_iso = start.isoformat(), end.isoformat()
+    return [
+        row
+        for row in raw_rows
+        if len(row) >= 6 and start_iso <= str(row[0]) <= end_iso
+    ]
+
+
+def _fetch_chunk(
+    code: str, start: date, end: date, timeout: int, *, retries: int = 3
+) -> list[list[str]]:
+    endpoints = (API, FALLBACK_API)
+    last_error: Exception | None = None
+    for attempt in range(1, retries + 1):
+        ordered = endpoints if attempt % 2 == 1 else tuple(reversed(endpoints))
+        for endpoint in ordered:
+            try:
+                return _fetch_from_endpoint(endpoint, code, start, end, timeout)
+            except Exception as exc:  # noqa: BLE001 - rotate mirror host & retry
+                last_error = exc
+        if attempt < retries:
+            time.sleep(attempt * 1.5)
+    assert last_error is not None
+    raise last_error
 
 
 def fetch_daily_tencent(

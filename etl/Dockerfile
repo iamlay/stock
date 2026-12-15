@@ -14,4 +14,4 @@ COPY etl ./etl
 
 RUN pip install .
 
-CMD ["sh", "-c", "alembic upgrade head && python -m etl.cli daily"]
+CMD ["sh", "-c", "alembic upgrade head && python -m etl.cli daily-all"]

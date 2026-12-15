@@ -10,7 +10,10 @@ from datetime import date
 API = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
 FIELDS1 = "f1,f2,f3,f4,f5,f6"
 FIELDS2 = "f51,f52,f53,f54,f55,f56,f57,f58"
-USER_AGENT = "Mozilla/5.0 (compatible; StockLabETL/0.1)"
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+)
 
 
 @dataclass(frozen=True)

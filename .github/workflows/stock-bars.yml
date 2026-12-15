@@ -10,8 +10,8 @@ on:
         description: "History days (600 for BOLL, 3650 for 10-year percentile)"
         default: "600"
   schedule:
-    # First day of each month, 20:00 Asia/Shanghai
-    - cron: "0 12 1 * *"
+    # Every Sunday 20:19 Asia/Shanghai (weekly gap-heal; daily bars are appended by stock-daily)
+    - cron: "19 12 * * 0"
 
 concurrency:
   group: stock-bars

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import time
 from datetime import UTC, date, datetime, timedelta
+from datetime import time as clock_time
+from zoneinfo import ZoneInfo
 
 from app.db.models import (
     DataJob,
@@ -11,6 +13,8 @@ from app.db.models import (
     StockFinancial,
     StockMetric,
     StockProfile,
+    StockRealtimeQuote,
+    TradingCalendar,
 )
 from app.services.dividend_events import record_source_pages
 from sqlalchemy import delete, func, select
@@ -30,6 +34,15 @@ from etl.sources.industry import (
 )
 from etl.sources.sina_stock import SinaStockRow, fetch_stock_universe
 from etl.sources.tencent import fetch_daily_tencent
+
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+MARKET_CLOSE = clock_time(15, 0)
+_QUERY_CHUNK_SIZE = 500
+
+
+def _chunked(items: list[str], size: int = _QUERY_CHUNK_SIZE):
+    for index in range(0, len(items), size):
+        yield items[index : index + size]
 
 
 def upsert_stock_universe(
@@ -63,6 +76,7 @@ def upsert_stock_universe(
         ).all()
     }
 
+    now_utc = datetime.now(UTC)
     for row in ordered:
         instrument = instruments.get(row.code)
         if instrument is None:
@@ -107,6 +121,7 @@ def upsert_stock_universe(
         metric.market_cap = row.market_cap
         metric.pe_ttm = row.pe_ttm
         metric.pb = row.pb
+        metric.updated_at = now_utc
 
     session.commit()
     return codes
@@ -797,6 +812,22 @@ def sync_stock_quote(session: Session, code: str) -> dict:
         session.add(metric)
     metric.price = quote.price
     metric.change_pct = quote.change_pct
+    metric.updated_at = datetime.now(UTC)
+
+    quoted_at = quote.quote_time.replace(
+        tzinfo=ZoneInfo("Asia/Shanghai")
+    ).astimezone(UTC)
+    realtime = session.get(StockRealtimeQuote, code)
+    if realtime is None:
+        realtime = StockRealtimeQuote(code=code)
+        session.add(realtime)
+    realtime.price = quote.price
+    realtime.prev_close = quote.prev_close
+    realtime.change_pct = quote.change_pct
+    realtime.amount = quote.amount
+    realtime.trade_date = quote.trade_date
+    realtime.quote_time = quoted_at
+    realtime.source = "tencent"
 
     session.commit()
     bars = 0
@@ -1000,14 +1031,197 @@ def enrich_stock_industries(
     }
 
 
+def _resolve_closed_trade_date(
+    session: Session,
+    *,
+    now: datetime | None = None,
+    as_of: date | None = None,
+) -> date | None:
+    """Resolve the authoritative closed A-share trade_date for a Sina universe snapshot.
+
+    Rules:
+    - Explicit ``as_of`` is returned directly (for CLI overrides and tests).
+    - Look up the latest ``TradingCalendar.trade_date <= today`` (Shanghai time).
+    - If it equals today, only write bars once the market has closed (>= 15:00 CST)
+      so intraday manual runs never pollute ``market_daily`` with unclosed prices.
+    - If it is earlier than today on a weekend (Sat/Sun), Sina still serves the
+      final Friday close, so returning that last trading day is safe (e.g. delayed
+      Friday cron firing Saturday morning).
+    - If it is earlier than today on a weekday (public holiday or stale calendar),
+      return None so we never mis-stamp today's prices onto a previous date.
+    """
+    if as_of is not None:
+        return as_of
+    local_now = (now or datetime.now(UTC)).astimezone(SHANGHAI)
+    today = local_now.date()
+    latest_cal = session.scalar(
+        select(func.max(TradingCalendar.trade_date)).where(
+            TradingCalendar.trade_date <= today
+        )
+    )
+    if latest_cal is None:
+        return None
+    if latest_cal == today:
+        return today if local_now.time() >= MARKET_CLOSE else None
+    if today.weekday() >= 5:
+        return latest_cal
+    return None
+
+
+def upsert_stock_daily_bars(
+    session: Session,
+    rows: list[SinaStockRow],
+    trade_date: date,
+    *,
+    only_existing_history: bool = True,
+    refresh_ex_dividend: bool = True,
+) -> dict:
+    """Incrementally append/update one daily bar per tracked stock from Sina OHLCV.
+
+    - Only writes stocks with valid positive OHLC and non-zero volume (skips suspended).
+    - Preserves authoritative Tencent forward-adjusted bars if already present for
+      ``trade_date``.
+    - Re-fetches full forward-adjusted Tencent history for any tracked stock whose
+      ``StockDividend.ex_date == trade_date`` to avoid ex-dividend price jumps.
+    """
+    candidates = [
+        row
+        for row in rows
+        if row.price > 0
+        and row.open is not None
+        and row.open > 0
+        and row.high is not None
+        and row.high > 0
+        and row.low is not None
+        and row.low > 0
+        and (row.volume is None or row.volume > 0)
+    ]
+    if not candidates:
+        return {
+            "bar_date": trade_date.isoformat(),
+            "bars_written": 0,
+            "ex_dividend_refreshed": 0,
+            "bar_errors": [],
+        }
+
+    candidate_codes = [row.code for row in candidates]
+    if only_existing_history:
+        tracked_codes: set[str] = set()
+        for chunk in _chunked(candidate_codes):
+            tracked_codes.update(
+                session.scalars(
+                    select(MarketDaily.code)
+                    .where(MarketDaily.code.in_(chunk))
+                    .distinct()
+                ).all()
+            )
+        candidates = [row for row in candidates if row.code in tracked_codes]
+        if not candidates:
+            return {
+                "bar_date": trade_date.isoformat(),
+                "bars_written": 0,
+                "ex_dividend_refreshed": 0,
+                "bar_errors": [],
+            }
+        candidate_codes = [row.code for row in candidates]
+
+    existing_today: dict[str, MarketDaily] = {}
+    for chunk in _chunked(candidate_codes):
+        for bar in session.scalars(
+            select(MarketDaily).where(
+                MarketDaily.code.in_(chunk),
+                MarketDaily.trade_date == trade_date,
+            )
+        ).all():
+            existing_today[bar.code] = bar
+
+    now_utc = datetime.now(UTC)
+    written = 0
+    for row in candidates:
+        existing = existing_today.get(row.code)
+        if existing is not None and existing.source != "sina":
+            continue
+        prev_close = row.prev_close
+        amplitude = (
+            round((row.high - row.low) / prev_close * 100, 4)
+            if prev_close is not None and prev_close > 0
+            else 0.0
+        )
+        if existing is None:
+            session.add(
+                MarketDaily(
+                    code=row.code,
+                    trade_date=trade_date,
+                    open=row.open,
+                    high=row.high,
+                    low=row.low,
+                    close=row.price,
+                    prev_close=prev_close,
+                    volume=row.volume,
+                    amount=row.amount,
+                    amplitude=amplitude,
+                    adj_factor=1,
+                    source="sina",
+                    ingested_at=now_utc,
+                )
+            )
+        else:
+            existing.open = row.open
+            existing.high = row.high
+            existing.low = row.low
+            existing.close = row.price
+            existing.prev_close = prev_close
+            existing.volume = row.volume
+            existing.amount = row.amount
+            existing.amplitude = amplitude
+            existing.ingested_at = now_utc
+        written += 1
+
+    session.commit()
+
+    ex_refreshed = 0
+    bar_errors: list[str] = []
+    if refresh_ex_dividend and candidate_codes:
+        ex_codes: list[str] = []
+        for chunk in _chunked(candidate_codes):
+            ex_codes.extend(
+                session.scalars(
+                    select(StockDividend.code)
+                    .where(
+                        StockDividend.code.in_(chunk),
+                        StockDividend.ex_date == trade_date,
+                    )
+                    .distinct()
+                ).all()
+            )
+        for ex_code in sorted(set(ex_codes)):
+            try:
+                sync_stock_bars(session, ex_code, commit=False)
+                ex_refreshed += 1
+            except Exception as exc:  # noqa: BLE001 - continue per stock
+                bar_errors.append(f"{ex_code}: {exc}"[:200])
+        if ex_refreshed:
+            session.commit()
+
+    return {
+        "bar_date": trade_date.isoformat(),
+        "bars_written": written,
+        "ex_dividend_refreshed": ex_refreshed,
+        "bar_errors": bar_errors,
+    }
+
+
 def sync_stock_daily(
     session: Session,
     *,
     include_dividends: bool = False,
     dividend_limit: int | None = None,
     delay: float = 0.15,
+    sync_bars: bool = True,
+    bar_date: date | None = None,
+    now: datetime | None = None,
 ) -> dict:
-    """Refresh prices/metrics for stocks already in the database."""
+    """Refresh prices/metrics (and closed daily bars) for stocks already in the database."""
     existing = set(
         session.scalars(
             select(StockProfile.code).where(StockProfile.status == "active")
@@ -1020,6 +1234,10 @@ def sync_stock_daily(
             "dividends": 0,
             "errors": [],
             "metrics": 0,
+            "bar_date": None,
+            "bars_written": 0,
+            "ex_dividend_refreshed": 0,
+            "bar_errors": [],
         }
 
     total, rows = fetch_stock_universe()
@@ -1035,12 +1253,29 @@ def sync_stock_daily(
         errors = result["errors"]
 
     refreshed = refresh_stock_metrics(session, codes)
+
+    bar_summary = {
+        "bar_date": None,
+        "bars_written": 0,
+        "ex_dividend_refreshed": 0,
+        "bar_errors": [],
+    }
+    if sync_bars and selected:
+        effective_bar_date = _resolve_closed_trade_date(
+            session, now=now, as_of=bar_date
+        )
+        if effective_bar_date is not None:
+            bar_summary = upsert_stock_daily_bars(
+                session, selected, effective_bar_date
+            )
+
     return {
         "universe": total,
         "matched": len(codes),
         "dividends": dividends,
         "errors": errors,
         "metrics": refreshed,
+        **bar_summary,
     }
 
 

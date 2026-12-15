@@ -13,6 +13,7 @@ from app.db.models import (
     StockProfile,
 )
 from app.db.session import SessionLocal
+from app.services.alerts import run_stock_alerts
 from app.services.invites import expire_invites
 from app.services.status import collect_status
 from sqlalchemy import desc, func, select
@@ -446,12 +447,16 @@ def cmd_stock_daily(args: argparse.Namespace) -> int:
             include_dividends=args.dividends,
             dividend_limit=args.dividend_limit,
             delay=args.delay,
+            sync_bars=not args.skip_bars,
         )
     print(
         f"stock daily universe={result['universe']} matched={result['matched']} "
         f"dividends={result['dividends']} errors={len(result['errors'])} "
-        f"metrics={result['metrics']}"
+        f"metrics={result['metrics']} bars={result['bars_written']} "
+        f"bar_date={result['bar_date']} ex_div={result['ex_dividend_refreshed']}"
     )
+    for error in result["bar_errors"][:10]:
+        print(f"  BAR ERROR {error}", file=sys.stderr)
     return 0
 
 
@@ -482,6 +487,64 @@ def cmd_daily(args: argparse.Namespace) -> int:
         f"daily: bars={len(bars)} failures={len(failed_bars)} "
         f"shares={shares['rows']} valuation={valuation['rows']}"
     )
+    return 1 if failed_bars else 0
+
+
+def cmd_daily_all(args: argparse.Namespace) -> int:
+    """Full post-market refresh for Railway Cron or manual recovery."""
+    start = args.start or (date.today() - timedelta(days=30))
+    with SessionLocal() as session:
+        seed_universe(session)
+        bars = sync_all(session, start, None, delay_seconds=args.delay)
+        shares = sync_shares(session)
+        valuation = sync_valuation(session)
+        stock_result = sync_stock_daily(
+            session,
+            delay=args.stock_delay,
+            sync_bars=not args.skip_bars,
+        )
+        quote_summary = None
+        quote_error = None
+        try:
+            quote_summary = sync_stock_watchlist_quotes(session)
+        except Exception as exc:  # noqa: BLE001 - best-effort overlay
+            quote_error = str(exc)[:300]
+
+        alerts_summary = None
+        alerts_error = None
+        if not args.skip_alerts:
+            try:
+                alerts_summary = run_stock_alerts(session)
+            except Exception as exc:  # noqa: BLE001 - do not mask core refresh
+                alerts_error = str(exc)[:300]
+
+    failed_bars = [item for item in bars if item.status == "failed"]
+    print(
+        f"daily-all: etf_bars={len(bars)} failures={len(failed_bars)} "
+        f"shares={shares['rows']} valuation={valuation['rows']}"
+    )
+    print(
+        f"daily-all: stock universe={stock_result['universe']} "
+        f"matched={stock_result['matched']} metrics={stock_result['metrics']} "
+        f"bars={stock_result['bars_written']} bar_date={stock_result['bar_date']} "
+        f"ex_div={stock_result['ex_dividend_refreshed']} "
+        f"bar_errors={len(stock_result['bar_errors'])}"
+    )
+    if quote_summary is not None:
+        print(
+            f"daily-all: watchlist_quotes codes={quote_summary['codes']} "
+            f"rows={quote_summary['quotes']} latest={quote_summary['latest']}"
+        )
+    elif quote_error:
+        print(f"daily-all: WARN watchlist_quotes failed={quote_error}", file=sys.stderr)
+    if alerts_summary is not None:
+        print(
+            f"daily-all: alerts users={alerts_summary['users']} "
+            f"notifications={alerts_summary['notifications']} "
+            f"emails={alerts_summary['emails']}"
+        )
+    elif alerts_error:
+        print(f"daily-all: WARN alerts failed={alerts_error}", file=sys.stderr)
     return 1 if failed_bars else 0
 
 
@@ -563,6 +626,11 @@ def build_parser() -> argparse.ArgumentParser:
     stock_daily.add_argument("--dividends", action="store_true")
     stock_daily.add_argument("--dividend-limit", type=int, default=None)
     stock_daily.add_argument("--delay", type=float, default=0.15)
+    stock_daily.add_argument(
+        "--skip-bars",
+        action="store_true",
+        help="skip incremental daily market_daily bar upsert",
+    )
     stock_daily.set_defaults(func=cmd_stock_daily)
 
     stock_bars = sub.add_parser("stock-bars", help="backfill stock K-line bars")
@@ -651,6 +719,25 @@ def build_parser() -> argparse.ArgumentParser:
     daily.add_argument("--start", type=_parse_date, default=None)
     daily.add_argument("--delay", type=float, default=0.2)
     daily.set_defaults(func=cmd_daily)
+
+    daily_all = sub.add_parser(
+        "daily-all",
+        help="full post-market refresh (ETFs + all stocks + daily bars + watchlist quotes + alerts)",
+    )
+    daily_all.add_argument("--start", type=_parse_date, default=None)
+    daily_all.add_argument("--delay", type=float, default=0.2)
+    daily_all.add_argument("--stock-delay", type=float, default=0.15)
+    daily_all.add_argument(
+        "--skip-bars",
+        action="store_true",
+        help="skip incremental daily market_daily bar upsert",
+    )
+    daily_all.add_argument(
+        "--skip-alerts",
+        action="store_true",
+        help="skip watchlist price/dividend alerts after refresh",
+    )
+    daily_all.set_defaults(func=cmd_daily_all)
 
     status = sub.add_parser("status", help="show row counts and last job")
     status.set_defaults(func=cmd_status)

@@ -149,10 +149,28 @@ def test_parse_sina_rows_filters_bj() -> None:
                 "code": "600519",
                 "name": "贵州茅台",
                 "trade": "1500.00",
+                "open": "1490.00",
+                "high": "1510.00",
+                "low": "1485.00",
+                "settlement": "1482.00",
+                "volume": 123456,
+                "amount": 185000000,
                 "changepercent": 1.2,
                 "per": 22.1,
                 "pb": 8.2,
                 "mktcap": 188000000,
+            },
+            {
+                "symbol": "sz000001",
+                "code": "000001",
+                "name": "停牌样例",
+                "trade": "10.00",
+                "open": "0.000",
+                "high": "0.000",
+                "low": "0.000",
+                "settlement": "10.00",
+                "volume": 0,
+                "amount": 0,
             },
             {
                 "symbol": "bj920000",
@@ -162,10 +180,19 @@ def test_parse_sina_rows_filters_bj() -> None:
             },
         ]
     )
-    assert len(rows) == 1
+    assert len(rows) == 2
     assert rows[0].code == "600519"
     assert rows[0].market == "SH"
     assert rows[0].market_cap == 18800.0
+    assert rows[0].open == 1490.0
+    assert rows[0].high == 1510.0
+    assert rows[0].low == 1485.0
+    assert rows[0].prev_close == 1482.0
+    assert rows[0].volume == 123456
+    assert rows[0].amount == 185000000.0
+    assert rows[1].code == "000001"
+    assert rows[1].open is None
+    assert rows[1].volume == 0
 
 
 def test_parse_sina_industry_nodes() -> None:

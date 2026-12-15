@@ -34,6 +34,7 @@ from etl.quality import (
 )
 from etl.sources.danjuan import fetch_valuation
 from etl.sources.eastmoney import DailySeries, fetch_daily
+from etl.sources.sina_stock import fetch_daily_sina
 from etl.sources.tencent import fetch_daily_tencent
 from etl.sources.tencent_quote import fetch_quotes
 from etl.universe import ETF_BY_CODE, ETF_UNIVERSE, VALUATION_INDEX
@@ -47,6 +48,7 @@ class SyncResult:
     checks: list[CheckResult]
     dates: tuple[date, ...] = ()
     error: str | None = None
+    source: str = ""
 
     @property
     def failures(self) -> list[CheckResult]:
@@ -190,7 +192,9 @@ def sync_shares(session: Session, codes: list[str] | None = None) -> dict:
     session.refresh(job)
 
     try:
-        quotes = fetch_quotes(targets)
+        quotes = []
+        for index in range(0, len(targets), 50):
+            quotes.extend(fetch_quotes(targets[index : index + 50]))
         if not quotes:
             raise ValueError("no quotes returned")
 
@@ -301,7 +305,7 @@ def sync_shares(session: Session, codes: list[str] | None = None) -> dict:
 
 
 def is_trading_session(session: Session, now: datetime | None = None) -> bool:
-    """True during A-share sessions on weekdays.
+    """True during A-share sessions on weekdays (with post-close buffer for cron jitter).
 
     Deliberately does not require today's trading_calendar row: that row is
     written by the evening ETL, so checking it would skip the whole trading day.
@@ -311,8 +315,8 @@ def is_trading_session(session: Session, now: datetime | None = None) -> bool:
     if local.weekday() >= 5:
         return False
     current = local.time()
-    return (clock_time(9, 30) <= current <= clock_time(11, 30)) or (
-        clock_time(13, 0) <= current <= clock_time(15, 0)
+    return (clock_time(9, 25) <= current <= clock_time(11, 40)) or (
+        clock_time(13, 0) <= current <= clock_time(15, 15)
     )
 
 
@@ -420,7 +424,9 @@ def sync_quotes(session: Session, codes: list[str] | None = None) -> dict:
     session.refresh(job)
 
     try:
-        quotes = fetch_quotes(targets)
+        quotes = []
+        for index in range(0, len(targets), 50):
+            quotes.extend(fetch_quotes(targets[index : index + 50]))
         if not quotes:
             raise ValueError("no quotes returned")
 
@@ -582,18 +588,32 @@ def sync_valuation(session: Session, index_codes: list[str] | None = None) -> di
         raise
 
 
+def _fetch_series_fallback(code: str, start: date, end: date) -> DailySeries:
+    """Tencent (with proxy mirror) first, then Sina K-line as tertiary fallback."""
+    try:
+        return fetch_daily_tencent(code, start, end)
+    except Exception as tencent_error:  # noqa: BLE001 - fallback is intentional
+        try:
+            return fetch_daily_sina(code, start, end)
+        except Exception as sina_error:
+            raise RuntimeError(
+                f"fallback sources failed for {code}: "
+                f"tencent={tencent_error}; sina={sina_error}"
+            ) from sina_error
+
+
 def _fetch_series(code: str, start: date, end: date) -> DailySeries:
-    """Eastmoney first, Tencent as fallback. Raises only if both fail."""
+    """Eastmoney first, then Tencent/Sina fallback. Raises only if all fail."""
     try:
         return fetch_daily(
             code,
             beg=start.strftime("%Y%m%d"),
             end=end.strftime("%Y%m%d"),
-            retries=2,
+            retries=1,
         )
     except Exception as primary_error:  # noqa: BLE001 - fallback is intentional
         try:
-            return fetch_daily_tencent(code, start, end)
+            return _fetch_series_fallback(code, start, end)
         except Exception as fallback_error:
             raise RuntimeError(
                 f"all sources failed for {code}: {primary_error}; {fallback_error}"
@@ -607,6 +627,7 @@ def sync_code(
     end: date | None = None,
     *,
     confirm_universe: bool = True,
+    skip_primary: bool = False,
 ) -> SyncResult:
     """Fetch, validate and persist one code. Returns a summary even on failure."""
     if confirm_universe and code not in ETF_BY_CODE:
@@ -623,7 +644,11 @@ def sync_code(
     session.refresh(job)
 
     try:
-        series = _fetch_series(code, start, end)
+        series = (
+            _fetch_series_fallback(code, start, end)
+            if skip_primary
+            else _fetch_series(code, start, end)
+        )
         if not series.bars:
             raise ValueError(f"no bars returned for {code}")
 
@@ -653,6 +678,7 @@ def sync_code(
             status=job.status,
             checks=checks,
             dates=tuple(bar.trade_date for bar in series.bars),
+            source=series.source,
         )
     except Exception as exc:
         session.rollback()
@@ -675,13 +701,24 @@ def sync_all(
     """Sync the whole frozen universe, then rebuild the trading calendar."""
     results: list[SyncResult] = []
     calendar_dates: set[date] = set()
+    primary_consecutive_failures = 0
 
     for index, seed in enumerate(ETF_UNIVERSE):
+        skip_primary = primary_consecutive_failures >= 3
         try:
-            result = sync_code(session, seed.code, start, end)
+            result = sync_code(
+                session, seed.code, start, end, skip_primary=skip_primary
+            )
             results.append(result)
             calendar_dates.update(result.dates)
+            if not skip_primary:
+                if result.source in {"tencent", "sina"}:
+                    primary_consecutive_failures += 1
+                else:
+                    primary_consecutive_failures = 0
         except Exception as exc:  # noqa: BLE001 - one bad symbol must not stop the batch
+            if not skip_primary:
+                primary_consecutive_failures += 1
             results.append(
                 SyncResult(code=seed.code, rows=0, status="failed", checks=[], error=str(exc))
             )

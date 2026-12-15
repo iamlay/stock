@@ -194,26 +194,34 @@ STOCKLAB_FRONTEND_URL=https://stock.iamlay.com
 
 ---
 
-## 3.5 备选：Railway Cron 跑 ETL（不暴露数据库）
+## 3.5 推荐：Railway Cron 跑盘后每日 ETL（避免 GitHub Actions 定时延迟）
 
-如果不想开 TCP Proxy，或 GitHub Actions 连不上公网数据库，可以直接在 Railway 内跑：
+GitHub Actions 免费 `schedule` 在高峰期可能出现 10+ 小时排队延迟甚至漏触发，推荐直接在 Railway 内建一个盘后 Cron 服务（走内网连接，准点执行且不依赖公网数据库）：
 
 1. 同一项目 → **New → GitHub Repo** → 选同一个仓库；
 2. 服务设置：
    - Root Directory：仓库根目录
    - Builder：Dockerfile
-   - Dockerfile Path：`etl/Dockerfile`
+   - Dockerfile Path：`apps/api/Dockerfile`（与 API 复用同一镜像，已包含 `etl` 与 `app`；也可用 `etl/Dockerfile`）
 3. 变量：
 
 ```text
 STOCKLAB_DATABASE_URL=${{Postgres.DATABASE_URL}}
 ```
 
+（若需要触发邮件提醒，一并配置邮件相关变量，或加 `--skip-alerts` 交由独立提醒任务执行。）
+
 4. **Settings → Deploy → Custom Start Command**：
 
 ```bash
-python -m etl.cli daily
+python -m etl.cli daily-all
 ```
+
+`daily-all` 会按顺序一次性完成：
+- ETF 增量日线（近 30 天）+ 份额 + 估值 + 交易日历；
+- 全市场 4,800+ 个股最新收盘价、涨跌幅、市值、PE/PB 与股息率重算；
+- 已建 K 线历史个股的**当日收盘 K 线增量写入**（含盘中/非交易日保护与除息日自动重刷前复权历史）；
+- 自选/持仓实时行情快照强制校准 + 自选提醒检查。
 
 5. **Settings → Cron Schedule**：
 
@@ -221,7 +229,7 @@ python -m etl.cli daily
 30 10 * * 1-5
 ```
 
-Railway Cron 使用 UTC，`10:30 UTC` 即北京时间 `18:30`。
+Railway Cron 使用 UTC，`10:30 UTC` 即北京时间工作日 `18:30`。不需要公网域名。
 
 6. 首次全量：把 Start Command 临时改成：
 
@@ -229,9 +237,9 @@ Railway Cron 使用 UTC，`10:30 UTC` 即北京时间 `18:30`。
 python -m etl.cli sync-all --start 2016-01-01 --delay 0.2 && python -m etl.cli sync-shares && python -m etl.cli sync-valuation
 ```
 
-手动触发一次，跑完再改回 `daily`。
+手动触发一次，跑完再改回 `python -m etl.cli daily-all`。
 
-> 该方案不需要 `DATABASE_PUBLIC_URL`，也不需要 GitHub Secret。
+> 该方案不需要 `DATABASE_PUBLIC_URL`，也不需要 GitHub Secret；GitHub Actions 的 `etl.yml` 可继续保留作为手动补跑与兜底（重复执行幂等）。
 
 ## 3.6 邀请码过期 Cron（可选）
 
@@ -348,11 +356,11 @@ cron: quotes=20 latest=2026-10-20T14:35:00 expired_invites=0
 
 | 工作流 | 时间 | 内容 |
 |---|---|---|
-| `etl.yml` | 工作日 18:30 | ETF 日线 + 个股价格/指标 |
+| `etl.yml` | 工作日 18:17（兜底，推荐改由 Railway Cron 跑 `daily-all`） | ETF 日线 + 个股价格/指标 + 当日个股 K 线增量 |
 | `stock-dividends.yml` | 周一 19:00 | 个股批量分红 + TTM 重算 |
 | `stock-seed.yml` | 手动 | 首次灌 500 只 + 行业 |
 | `stock-full.yml` | 手动 | 扩到 5,000 只 + 批量分红 + 粗行业 |
-| `stock-bars.yml` | 每月 1 日 20:00 | 高股息前 2,000 只 K 线补全 |
+| `stock-bars.yml` | 每周日 20:19 | 高股息前 2,000 只 K 线补全与缺口修复 |
 | `stock-financials.yml` | 每月 1 日 21:00 | 全市场 5,000 只年报/季报 |
 | `stock-industry-detail.yml` | 每季度首日 20:30 | 高股息前 500 只三级行业 |
 

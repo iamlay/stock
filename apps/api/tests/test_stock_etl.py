@@ -1,5 +1,8 @@
-from datetime import date
+from contextlib import contextmanager
+from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
 
+import etl.cli as etl_cli
 from etl.sources.eastmoney_stock import DividendRecord
 from etl.sources.industry import CompanyIndustry
 from etl.sources.sina_stock import SinaStockRow
@@ -16,7 +19,13 @@ from etl.stocks import (
     upsert_stock_universe,
 )
 
-from app.db.models import MarketDaily, StockDividend, StockMetric, StockProfile
+from app.db.models import (
+    MarketDaily,
+    StockDividend,
+    StockMetric,
+    StockProfile,
+    TradingCalendar,
+)
 
 
 def make_row(code: str, name: str, cap: float) -> SinaStockRow:
@@ -237,3 +246,336 @@ def test_industry_detail_preserves_sw1_level(session, monkeypatch) -> None:
     assert result["updated"] == 1
     assert profile.industry == "食品饮料"
     assert profile.industry_path == "食品饮料-饮料-白酒"
+
+
+def _ohlcv_row(
+    code: str,
+    name: str,
+    cap: float,
+    *,
+    price: float = 1520.0,
+    open_price: float | None = 1500.0,
+    high: float | None = 1530.0,
+    low: float | None = 1495.0,
+    prev_close: float | None = 1500.0,
+    volume: int | None = 50000,
+    amount: float | None = 76_000_000.0,
+) -> SinaStockRow:
+    return SinaStockRow(
+        code=code,
+        name=name,
+        price=price,
+        change_pct=1.33,
+        market_cap=cap,
+        pe_ttm=22.0,
+        pb=7.0,
+        industry="未分类",
+        market="SH" if code.startswith("6") else "SZ",
+        is_st=False,
+        open=open_price,
+        high=high,
+        low=low,
+        prev_close=prev_close,
+        volume=volume,
+        amount=amount,
+    )
+
+
+def test_daily_appends_bar_after_close_and_skips_intraday(session, monkeypatch) -> None:
+    sh = ZoneInfo("Asia/Shanghai")
+    upsert_stock_universe(
+        session,
+        [
+            _ohlcv_row("600519", "贵州茅台", 18800),
+            _ohlcv_row(
+                "601398",
+                "工商银行",
+                20000,
+                price=8.9,
+                open_price=8.8,
+                high=9.0,
+                low=8.7,
+                prev_close=8.85,
+            ),
+            _ohlcv_row(
+                "600036",
+                "招商银行",
+                9000,
+                price=40.0,
+                open_price=None,
+                high=None,
+                low=None,
+                volume=0,
+            ),
+        ],
+    )
+    session.add(TradingCalendar(trade_date=date(2026, 12, 15)))
+    # Only 600519 and 600036 already have K-line history; 601398 does not.
+    session.add(
+        MarketDaily(
+            code="600519",
+            trade_date=date(2026, 12, 14),
+            open=1490.0,
+            high=1510.0,
+            low=1480.0,
+            close=1500.0,
+            prev_close=1495.0,
+            volume=40000,
+            amount=60_000_000.0,
+            amplitude=2.0067,
+            adj_factor=1,
+            source="tencent",
+        )
+    )
+    session.add(
+        MarketDaily(
+            code="600036",
+            trade_date=date(2026, 12, 14),
+            open=39.5,
+            high=40.2,
+            low=39.4,
+            close=40.0,
+            prev_close=39.8,
+            volume=10000,
+            amount=400_000.0,
+            amplitude=2.0101,
+            adj_factor=1,
+            source="tencent",
+        )
+    )
+    session.commit()
+
+    rows = [
+        _ohlcv_row("600519", "贵州茅台", 19000, price=1520.0),
+        _ohlcv_row(
+            "601398",
+            "工商银行",
+            20100,
+            price=8.95,
+            open_price=8.9,
+            high=9.0,
+            low=8.88,
+            prev_close=8.9,
+        ),
+        _ohlcv_row(
+            "600036",
+            "招商银行",
+            9000,
+            price=40.0,
+            open_price=None,
+            high=None,
+            low=None,
+            volume=0,
+        ),
+    ]
+    monkeypatch.setattr("etl.stocks.fetch_stock_universe", lambda: (3, rows))
+
+    # 1) Intraday (13:30 CST) refreshes StockMetric but skips market_daily bar write
+    intraday = sync_stock_daily(
+        session,
+        now=datetime(2026, 12, 15, 13, 30, tzinfo=sh),
+    )
+    assert intraday["matched"] == 3
+    assert intraday["bar_date"] is None
+    assert intraday["bars_written"] == 0
+    assert session.get(MarketDaily, ("600519", date(2026, 12, 15))) is None
+
+    # 2) Post-close (18:30 CST) appends bar for tracked non-suspended stock only
+    post_close = sync_stock_daily(
+        session,
+        now=datetime(2026, 12, 15, 18, 30, tzinfo=sh),
+    )
+    assert post_close["bar_date"] == "2026-12-15"
+    assert post_close["bars_written"] == 1
+    bar = session.get(MarketDaily, ("600519", date(2026, 12, 15)))
+    assert bar is not None
+    assert float(bar.close) == 1520.0
+    assert float(bar.open) == 1500.0
+    assert bar.source == "sina"
+    assert session.get(MarketDaily, ("601398", date(2026, 12, 15))) is None
+    assert session.get(MarketDaily, ("600036", date(2026, 12, 15))) is None
+
+    # 3) Preserves authoritative Tencent bar if already stored for that date
+    bar.source = "tencent"
+    bar.close = 1525.0
+    session.commit()
+    rerun = sync_stock_daily(
+        session,
+        now=datetime(2026, 12, 15, 19, 0, tzinfo=sh),
+    )
+    assert rerun["bars_written"] == 0
+    assert float(session.get(MarketDaily, ("600519", date(2026, 12, 15))).close) == 1525.0
+
+
+def test_daily_bar_weekend_and_stale_weekday_guards(session, monkeypatch) -> None:
+    sh = ZoneInfo("Asia/Shanghai")
+    upsert_stock_universe(session, [_ohlcv_row("600519", "贵州茅台", 18800)])
+    session.add(TradingCalendar(trade_date=date(2026, 12, 11)))
+    session.add(
+        MarketDaily(
+            code="600519",
+            trade_date=date(2026, 12, 10),
+            open=1480.0,
+            high=1500.0,
+            low=1470.0,
+            close=1490.0,
+            adj_factor=1,
+            source="tencent",
+        )
+    )
+    session.commit()
+    monkeypatch.setattr(
+        "etl.stocks.fetch_stock_universe",
+        lambda: (1, [_ohlcv_row("600519", "贵州茅台", 18800, price=1505.0)]),
+    )
+
+    # Delayed Friday run firing Saturday morning writes Friday's bar (2026-12-11)
+    sat = sync_stock_daily(session, now=datetime(2026, 12, 12, 11, 34, tzinfo=sh))
+    assert sat["bar_date"] == "2026-12-11"
+    assert sat["bars_written"] == 1
+    assert session.get(MarketDaily, ("600519", date(2026, 12, 11))) is not None
+
+    # Monday run with stale calendar (still 2026-12-11) must NOT overwrite Friday
+    mon_stale = sync_stock_daily(session, now=datetime(2026, 12, 14, 18, 30, tzinfo=sh))
+    assert mon_stale["bar_date"] is None
+    assert mon_stale["bars_written"] == 0
+
+
+def test_daily_bar_refreshes_qfq_on_ex_dividend_day(session, monkeypatch) -> None:
+    sh = ZoneInfo("Asia/Shanghai")
+    upsert_stock_universe(session, [_ohlcv_row("600519", "贵州茅台", 18800)])
+    session.add(TradingCalendar(trade_date=date(2026, 12, 15)))
+    session.add(
+        MarketDaily(
+            code="600519",
+            trade_date=date(2026, 12, 14),
+            open=1500.0,
+            high=1510.0,
+            low=1495.0,
+            close=1505.0,
+            adj_factor=1,
+            source="tencent",
+        )
+    )
+    session.add(
+        StockDividend(
+            code="600519",
+            fiscal_year=2026,
+            ex_date=date(2026, 12, 15),
+            cash_per_share=25.6,
+            plan="10派256.00元",
+        )
+    )
+    session.commit()
+
+    refreshed_codes: list[str] = []
+
+    def fake_tencent(code: str, start: date, end: date) -> DailySeries:
+        refreshed_codes.append(code)
+        return DailySeries(
+            code=code,
+            name="贵州茅台",
+            bars=[
+                DailyBar(date(2026, 12, 14), 1474.4, 1484.4, 1469.4, 1479.4, 40000, 0, 1.0),
+                DailyBar(date(2026, 12, 15), 1480.0, 1495.0, 1475.0, 1490.0, 42000, 0, 1.3),
+            ],
+        )
+
+    monkeypatch.setattr(
+        "etl.stocks.fetch_stock_universe",
+        lambda: (1, [_ohlcv_row("600519", "贵州茅台", 18800, price=1490.0)]),
+    )
+    monkeypatch.setattr("etl.stocks.fetch_daily_tencent", fake_tencent)
+
+    result = sync_stock_daily(session, now=datetime(2026, 12, 15, 18, 30, tzinfo=sh))
+    assert result["ex_dividend_refreshed"] == 1
+    assert refreshed_codes == ["600519"]
+    adjusted_prev = session.get(MarketDaily, ("600519", date(2026, 12, 14)))
+    assert adjusted_prev is not None
+    assert float(adjusted_prev.close) == 1479.4
+
+
+def test_upsert_universe_bumps_updated_at_when_flat(session) -> None:
+    row = make_row("600519", "贵州茅台", 18800)
+    upsert_stock_universe(session, [row])
+    metric = session.get(StockMetric, "600519")
+    old_stamp = datetime(2026, 12, 12, 3, 51, 3, tzinfo=UTC)
+    metric.updated_at = old_stamp
+    session.commit()
+
+    upsert_stock_universe(session, [row])
+    session.refresh(metric)
+    refreshed_stamp = (
+        metric.updated_at.replace(tzinfo=UTC)
+        if metric.updated_at.tzinfo is None
+        else metric.updated_at
+    )
+    assert refreshed_stamp > old_stamp
+
+
+def test_cli_daily_all_orchestrates_post_market_pipeline(session, monkeypatch) -> None:
+    calls: list[str] = []
+
+    @contextmanager
+    def fake_session_local():
+        yield session
+
+    monkeypatch.setattr(etl_cli, "SessionLocal", fake_session_local)
+    monkeypatch.setattr(etl_cli, "seed_universe", lambda s: calls.append("seed"))
+    monkeypatch.setattr(
+        etl_cli,
+        "sync_all",
+        lambda s, start, end, delay_seconds=0.2: (calls.append("sync_all"), [])[1],
+    )
+    monkeypatch.setattr(
+        etl_cli,
+        "sync_shares",
+        lambda s: (calls.append("sync_shares"), {"rows": 20})[1],
+    )
+    monkeypatch.setattr(
+        etl_cli,
+        "sync_valuation",
+        lambda s: (calls.append("sync_valuation"), {"rows": 10})[1],
+    )
+    monkeypatch.setattr(
+        etl_cli,
+        "sync_stock_daily",
+        lambda s, delay=0.15, sync_bars=True: (
+            calls.append(f"stock_daily:{sync_bars}"),
+            {
+                "universe": 5000,
+                "matched": 4873,
+                "metrics": 4873,
+                "bars_written": 2000,
+                "bar_date": "2026-12-15",
+                "ex_dividend_refreshed": 2,
+                "bar_errors": [],
+            },
+        )[1],
+    )
+
+    def fail_quotes(s):
+        calls.append("watchlist_quotes")
+        raise RuntimeError("transient quote timeout")
+
+    monkeypatch.setattr(etl_cli, "sync_stock_watchlist_quotes", fail_quotes)
+    monkeypatch.setattr(
+        etl_cli,
+        "run_stock_alerts",
+        lambda s: (
+            calls.append("alerts"),
+            {"users": 5, "notifications": 1, "emails": 0},
+        )[1],
+    )
+
+    exit_code = etl_cli.main(["daily-all"])
+    assert exit_code == 0
+    assert calls == [
+        "seed",
+        "sync_all",
+        "sync_shares",
+        "sync_valuation",
+        "stock_daily:True",
+        "watchlist_quotes",
+        "alerts",
+    ]
