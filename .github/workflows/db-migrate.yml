@@ -66,12 +66,18 @@ jobs:
 
           normalize_url() {
             local url="$1"
+            url="$(printf '%s' "$url" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
             url="${url#\'}"
             url="${url%\'}"
             url="${url#\"}"
             url="${url%\"}"
+            url="$(printf '%s' "$url" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
             url="${url/postgresql+psycopg:\/\//postgresql:\/\/}"
             url="${url/postgres:\/\//postgresql:\/\/}"
+            if [[ "$url" != postgresql://* ]]; then
+              echo "::error::Database URL must start with postgresql:// or postgres:// (check for typos or stray prefix in the secret)." >&2
+              exit 1
+            fi
             if [[ "$url" != *"sslmode="* ]]; then
               if [[ "$url" == *"?"* ]]; then
                 url="${url}&sslmode=require"
