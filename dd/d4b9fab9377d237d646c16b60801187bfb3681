@@ -1,0 +1,30 @@
+apps/api/Dockerfile
+  h_523b24c2ba7179 6-7,25
+apps/api/app/api/v1/backtests.py
+  h_523b24c2ba7179 20,22,25-28,170-172,180,185,224-235
+apps/api/app/api/v1/etfs.py
+  h_523b24c2ba7179 22,25-28,92-102,104,106-108,152,164,214-224,323
+apps/api/app/api/v1/market.py
+  h_523b24c2ba7179 14,17-20,111-114,168-180
+apps/api/app/api/v1/stocks.py
+  h_523b24c2ba7179 693-694,715-716
+apps/api/app/db/session.py
+  h_523b24c2ba7179 10-11
+apps/api/app/services/backtest.py
+  h_523b24c2ba7179 20-28,33,37-43,45,49-50,68-87
+apps/api/app/services/ttl_cache.py
+  h_523b24c2ba7179 1-60
+apps/api/tests/test_ttl_cache.py
+  h_523b24c2ba7179 1-107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ddd4b9fab9377d237d646c16b60801187bfb3681",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
