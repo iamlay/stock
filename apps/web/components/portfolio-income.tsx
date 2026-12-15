@@ -4,6 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { getToken } from "@/lib/auth";
+import { PortfolioFeeSettingsDialog } from "@/components/portfolio-fee-settings-dialog";
+import {
+  computeAutoDividendTax,
+  defaultFeeSettings,
+  marketForInstrument,
+  normalizeFeeSettings,
+  type FeeSettings,
+} from "@/lib/portfolio-fees";
 import {
   portfolioRequest,
   type PortfolioAccount,
@@ -80,6 +88,11 @@ export function PortfolioIncome() {
   const [net, setNet] = useState("");
   const [gross, setGross] = useState("");
   const [tax, setTax] = useState("");
+  const [taxManual, setTaxManual] = useState(false);
+  const [feeSettings, setFeeSettings] = useState<FeeSettings>(() =>
+    defaultFeeSettings(),
+  );
+  const [feeDialogOpen, setFeeDialogOpen] = useState(false);
   const [note, setNote] = useState("");
 
   const load = useCallback(async () => {
@@ -94,6 +107,7 @@ export function PortfolioIncome() {
       const first = accounts.items[0] ?? null;
       setAccount(first);
       if (first) {
+        setFeeSettings(normalizeFeeSettings(first.fee_settings));
         const data = await portfolioRequest<Income>(
           `/accounts/${first.id}/income`,
         );
@@ -159,6 +173,7 @@ export function PortfolioIncome() {
       setNet("");
       setGross("");
       setTax("");
+      setTaxManual(false);
       setNote("");
       await load();
       setMessage("到账记录已保存");
@@ -221,6 +236,14 @@ export function PortfolioIncome() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setFeeDialogOpen(true)}
+            disabled={busy}
+            className="rounded-sm border border-line bg-surface px-3 py-2 text-sm text-ink-soft hover:border-jade disabled:opacity-50"
+          >
+            费率与税率
+          </button>
           <button
             type="button"
             onClick={refresh}
@@ -319,7 +342,29 @@ export function PortfolioIncome() {
                 const row = income?.entitlements.find(
                   (item) => item.id === event.target.value,
                 );
-                setCode(row?.code ?? "");
+                const nextCode = row?.code ?? "";
+                setCode(nextCode);
+                if (row) {
+                  setGross(row.gross_amount);
+                  setTaxManual(false);
+                  const market = marketForInstrument(null, nextCode);
+                  const autoTax = computeAutoDividendTax(
+                    feeSettings,
+                    market,
+                    row.gross_amount,
+                  );
+                  if (autoTax !== null) {
+                    setTax(autoTax);
+                    const netVal = Math.max(
+                      0,
+                      Number(row.gross_amount) - Number(autoTax),
+                    );
+                    setNet(netVal.toFixed(2));
+                  } else {
+                    setTax("");
+                    setNet(row.gross_amount);
+                  }
+                }
               }}
               className={`${input} mt-1`}
             >
@@ -363,20 +408,52 @@ export function PortfolioIncome() {
             税前金额（可选）
             <input
               value={gross}
-              onChange={(event) => setGross(event.target.value)}
+              onChange={(event) => {
+                const nextGross = event.target.value;
+                setGross(nextGross);
+                if (!taxManual) {
+                  const activeCode = selected?.code || code;
+                  const market = marketForInstrument(null, activeCode);
+                  const autoTax = computeAutoDividendTax(
+                    feeSettings,
+                    market,
+                    nextGross,
+                  );
+                  if (autoTax !== null) {
+                    setTax(autoTax);
+                    const gNum = Number(nextGross);
+                    if (Number.isFinite(gNum)) {
+                      setNet(Math.max(0, gNum - Number(autoTax)).toFixed(2));
+                    }
+                  }
+                }
+              }}
               placeholder="500.00"
               className={`${input} mt-1`}
             />
           </label>
-          <label className="text-xs text-muted">
-            税额（可选）
+          <div className="text-xs text-muted">
+            <div className="flex items-center justify-between">
+              <label htmlFor="income-receipt-tax">税额（可选）</label>
+              <button
+                type="button"
+                onClick={() => setFeeDialogOpen(true)}
+                className="font-medium text-amber hover:underline"
+              >
+                费率设置 ›
+              </button>
+            </div>
             <input
+              id="income-receipt-tax"
               value={tax}
-              onChange={(event) => setTax(event.target.value)}
+              onChange={(event) => {
+                setTaxManual(true);
+                setTax(event.target.value);
+              }}
               placeholder="0.00"
               className={`${input} mt-1`}
             />
-          </label>
+          </div>
           <label className="text-xs text-muted sm:col-span-2">
             备注
             <input
@@ -437,6 +514,27 @@ export function PortfolioIncome() {
           <p className="p-6 text-sm text-muted">还没有到账记录。</p>
         )}
       </section>
+      <PortfolioFeeSettingsDialog
+        open={feeDialogOpen}
+        accountId={account.id}
+        initialSettings={feeSettings}
+        defaultExpandedMarket={marketForInstrument(null, selected?.code || code)}
+        onClose={() => setFeeDialogOpen(false)}
+        onSaved={(saved) => {
+          setFeeSettings(saved);
+          if (!taxManual && gross) {
+            const market = marketForInstrument(null, selected?.code || code);
+            const autoTax = computeAutoDividendTax(saved, market, gross);
+            if (autoTax !== null) {
+              setTax(autoTax);
+              const gNum = Number(gross);
+              if (Number.isFinite(gNum)) {
+                setNet(Math.max(0, gNum - Number(autoTax)).toFixed(2));
+              }
+            }
+          }
+        }}
+      />
     </div>
   );
 }

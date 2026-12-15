@@ -19,6 +19,7 @@ from app.db.models import (
     RealtimeQuote,
 )
 from app.services.indicators import compute_indicators, load_recent_closes
+from app.services.quote_freshness import is_etf_quote_fresh
 from app.services.ttl_cache import TTLCache, should_cache_session
 
 router = APIRouter(prefix="/etfs", tags=["etfs"])
@@ -174,7 +175,13 @@ def _load_all_summaries(session: Session) -> list[EtfSummary]:
         if indicator is None:
             continue
         share = shares.get(instrument.code)
-        quote = quotes.get(instrument.code)
+        raw_quote = quotes.get(instrument.code)
+        quote = (
+            raw_quote
+            if raw_quote is not None
+            and is_etf_quote_fresh(raw_quote.trade_date, points[-1].trade_date)
+            else None
+        )
         valuation = valuations.get(profile.valuation_index) if profile else None
         summaries.append(
             EtfSummary(

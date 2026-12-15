@@ -1520,6 +1520,124 @@
         "title": "AuditOut",
         "type": "object"
       },
+      "BackfillCommitInput": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BackfillReceiptItem"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_version",
+          "request_id",
+          "items"
+        ],
+        "title": "BackfillCommitInput",
+        "type": "object"
+      },
+      "BackfillReceiptItem": {
+        "additionalProperties": false,
+        "properties": {
+          "cash_per_share": {
+            "anyOf": [
+              {
+                "maxLength": 19,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Per Share"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "gross_amount": {
+            "anyOf": [
+              {
+                "maxLength": 19,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Amount"
+          },
+          "net_amount": {
+            "maxLength": 19,
+            "title": "Net Amount",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 240,
+            "title": "Note",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "maxLength": 19,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "received_date": {
+            "format": "date",
+            "title": "Received Date",
+            "type": "string"
+          },
+          "tax_amount": {
+            "anyOf": [
+              {
+                "maxLength": 19,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Amount"
+          }
+        },
+        "required": [
+          "received_date",
+          "net_amount"
+        ],
+        "title": "BackfillReceiptItem",
+        "type": "object"
+      },
       "BacktestRequest": {
         "properties": {
           "code": {
@@ -3337,6 +3455,19 @@
         "title": "EtfSummary",
         "type": "object"
       },
+      "FeeSettingsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "a_share": {
+            "$ref": "#/components/schemas/MarketFeeConfig"
+          },
+          "etf": {
+            "$ref": "#/components/schemas/MarketFeeConfig"
+          }
+        },
+        "title": "FeeSettingsInput",
+        "type": "object"
+      },
       "FinancialLite": {
         "properties": {
           "disclosure_date": {
@@ -4530,6 +4661,83 @@
           "logged_out"
         ],
         "title": "LogoutResponse",
+        "type": "object"
+      },
+      "MarketFeeConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_calc_dividend_tax": {
+            "default": false,
+            "title": "Auto Calc Dividend Tax",
+            "type": "boolean"
+          },
+          "auto_fill_fee": {
+            "default": false,
+            "title": "Auto Fill Fee",
+            "type": "boolean"
+          },
+          "buy_fee_rate": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buy Fee Rate"
+          },
+          "dividend_tax_rate": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dividend Tax Rate"
+          },
+          "min_fee": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Fee"
+          },
+          "sell_fee_rate": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sell Fee Rate"
+          },
+          "sell_tax_rate": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sell Tax Rate"
+          }
+        },
+        "title": "MarketFeeConfig",
         "type": "object"
       },
       "MarketIndexQuote": {
@@ -6773,6 +6981,285 @@
         "title": "StockBollingerOut",
         "type": "object"
       },
+      "StockDcaBacktestInput": {
+        "properties": {
+          "annual_amount": {
+            "default": 60000.0,
+            "maximum": 10000000.0,
+            "minimum": 1200.0,
+            "title": "Annual Amount",
+            "type": "number"
+          },
+          "drip_ratio": {
+            "default": 100.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Drip Ratio",
+            "type": "number"
+          },
+          "years": {
+            "default": 10,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Years",
+            "type": "integer"
+          }
+        },
+        "title": "StockDcaBacktestInput",
+        "type": "object"
+      },
+      "StockDcaBacktestOut": {
+        "properties": {
+          "actual_years": {
+            "title": "Actual Years",
+            "type": "number"
+          },
+          "annual_amount": {
+            "title": "Annual Amount",
+            "type": "number"
+          },
+          "annualized_irr_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annualized Irr Pct"
+          },
+          "average_cost_per_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Cost Per Share"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "coverage_note": {
+            "title": "Coverage Note",
+            "type": "string"
+          },
+          "dca_shares": {
+            "title": "Dca Shares",
+            "type": "integer"
+          },
+          "dividend_events_hit": {
+            "title": "Dividend Events Hit",
+            "type": "integer"
+          },
+          "drip_ratio": {
+            "title": "Drip Ratio",
+            "type": "number"
+          },
+          "drip_shares": {
+            "title": "Drip Shares",
+            "type": "integer"
+          },
+          "end_date": {
+            "title": "End Date",
+            "type": "string"
+          },
+          "extra_shares_from_drip": {
+            "title": "Extra Shares From Drip",
+            "type": "integer"
+          },
+          "extra_value_from_drip": {
+            "title": "Extra Value From Drip",
+            "type": "number"
+          },
+          "final_market_value": {
+            "title": "Final Market Value",
+            "type": "number"
+          },
+          "final_price": {
+            "title": "Final Price",
+            "type": "number"
+          },
+          "final_shares": {
+            "title": "Final Shares",
+            "type": "integer"
+          },
+          "final_total_value": {
+            "title": "Final Total Value",
+            "type": "number"
+          },
+          "is_truncated": {
+            "title": "Is Truncated",
+            "type": "boolean"
+          },
+          "monthly_amount": {
+            "title": "Monthly Amount",
+            "type": "number"
+          },
+          "months_invested": {
+            "title": "Months Invested",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "net_diluted_cost_per_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Diluted Cost Per Share"
+          },
+          "pocketed_dividends": {
+            "title": "Pocketed Dividends",
+            "type": "number"
+          },
+          "projected_annual_dividend": {
+            "title": "Projected Annual Dividend",
+            "type": "number"
+          },
+          "projected_yield_on_cost_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Yield On Cost Pct"
+          },
+          "reinvested_dividends": {
+            "title": "Reinvested Dividends",
+            "type": "number"
+          },
+          "requested_years": {
+            "title": "Requested Years",
+            "type": "integer"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/StockDcaSeriesPoint"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "start_date": {
+            "title": "Start Date",
+            "type": "string"
+          },
+          "total_dividends": {
+            "title": "Total Dividends",
+            "type": "number"
+          },
+          "total_invested": {
+            "title": "Total Invested",
+            "type": "number"
+          },
+          "total_return_amount": {
+            "title": "Total Return Amount",
+            "type": "number"
+          },
+          "total_return_pct": {
+            "title": "Total Return Pct",
+            "type": "number"
+          },
+          "ttm_dividend_per_share": {
+            "title": "Ttm Dividend Per Share",
+            "type": "number"
+          },
+          "uninvested_cash": {
+            "title": "Uninvested Cash",
+            "type": "number"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "requested_years",
+          "actual_years",
+          "start_date",
+          "end_date",
+          "is_truncated",
+          "coverage_note",
+          "annual_amount",
+          "monthly_amount",
+          "drip_ratio",
+          "ttm_dividend_per_share",
+          "projected_annual_dividend",
+          "projected_yield_on_cost_pct",
+          "extra_shares_from_drip",
+          "extra_value_from_drip",
+          "total_invested",
+          "months_invested",
+          "final_shares",
+          "dca_shares",
+          "drip_shares",
+          "final_price",
+          "average_cost_per_share",
+          "net_diluted_cost_per_share",
+          "final_market_value",
+          "uninvested_cash",
+          "total_dividends",
+          "reinvested_dividends",
+          "pocketed_dividends",
+          "dividend_events_hit",
+          "final_total_value",
+          "total_return_amount",
+          "total_return_pct",
+          "annualized_irr_pct",
+          "series"
+        ],
+        "title": "StockDcaBacktestOut",
+        "type": "object"
+      },
+      "StockDcaSeriesPoint": {
+        "properties": {
+          "cumulative_dividends": {
+            "title": "Cumulative Dividends",
+            "type": "number"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "market_value": {
+            "title": "Market Value",
+            "type": "number"
+          },
+          "shares": {
+            "title": "Shares",
+            "type": "integer"
+          },
+          "total_invested": {
+            "title": "Total Invested",
+            "type": "number"
+          },
+          "total_value": {
+            "title": "Total Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "total_invested",
+          "market_value",
+          "total_value",
+          "cumulative_dividends",
+          "shares"
+        ],
+        "title": "StockDcaSeriesPoint",
+        "type": "object"
+      },
       "StockDetail": {
         "properties": {
           "bars": {
@@ -7999,6 +8486,38 @@
           "items"
         ],
         "title": "StrategySummaryResponse",
+        "type": "object"
+      },
+      "SyncDividendReference": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "forecast": {
+            "enum": [
+              "skip",
+              "12",
+              "36",
+              "60"
+            ],
+            "title": "Forecast",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_version",
+          "request_id",
+          "forecast"
+        ],
+        "title": "SyncDividendReference",
         "type": "object"
       },
       "TokenResponse": {
@@ -12839,6 +13358,112 @@
         ]
       }
     },
+    "/api/v1/portfolio/accounts/{account_id}/fee-settings": {
+      "get": {
+        "operationId": "fee_settings_detail_api_v1_portfolio_accounts__account_id__fee_settings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Fee Settings Detail Api V1 Portfolio Accounts  Account Id  Fee Settings Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "读取本人账本各市场交易费率与分红税率配置",
+        "tags": [
+          "private-portfolio"
+        ]
+      },
+      "put": {
+        "operationId": "fee_settings_save_api_v1_portfolio_accounts__account_id__fee_settings_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeeSettingsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Fee Settings Save Api V1 Portfolio Accounts  Account Id  Fee Settings Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "保存本人账本各市场交易费率与分红税率配置",
+        "tags": [
+          "private-portfolio"
+        ]
+      }
+    },
     "/api/v1/portfolio/accounts/{account_id}/holdings": {
       "get": {
         "operationId": "position_list_api_v1_portfolio_accounts__account_id__holdings_get",
@@ -12943,6 +13568,186 @@
           }
         ],
         "summary": "删除单只股票持仓、交易与关联分红记录",
+        "tags": [
+          "private-portfolio"
+        ]
+      }
+    },
+    "/api/v1/portfolio/accounts/{account_id}/holdings/{code}/dividend-backfill": {
+      "get": {
+        "operationId": "position_dividend_backfill_preview_api_v1_portfolio_accounts__account_id__holdings__code__dividend_backfill_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "years",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "title": "Years",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "按交易流水反推近N年历史分红时点持股并核对未记录分红",
+        "tags": [
+          "private-portfolio"
+        ]
+      },
+      "post": {
+        "operationId": "position_dividend_backfill_commit_api_v1_portfolio_accounts__account_id__holdings__code__dividend_backfill_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackfillCommitInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "一键批量补录历史分红回溯结果",
+        "tags": [
+          "private-portfolio"
+        ]
+      }
+    },
+    "/api/v1/portfolio/accounts/{account_id}/holdings/{code}/dividend-references": {
+      "get": {
+        "operationId": "position_dividend_references_api_v1_portfolio_accounts__account_id__holdings__code__dividend_references_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "查询单只持仓近1年/近3年/近5年分红参考口径及报告期明细",
         "tags": [
           "private-portfolio"
         ]
@@ -13487,6 +14292,61 @@
           }
         ],
         "summary": "按名称或代码搜索全部已收录A股",
+        "tags": [
+          "private-portfolio"
+        ]
+      }
+    },
+    "/api/v1/portfolio/accounts/{account_id}/sync-dividend-reference": {
+      "post": {
+        "operationId": "sync_account_dividend_reference_api_v1_portfolio_accounts__account_id__sync_dividend_reference_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncDividendReference"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "将分红参考口径一键同步至账本其他持仓",
         "tags": [
           "private-portfolio"
         ]
@@ -14447,6 +15307,58 @@
           }
         ],
         "summary": "个股详情",
+        "tags": [
+          "stocks"
+        ]
+      }
+    },
+    "/api/v1/stocks/{code}/dca-backtest": {
+      "post": {
+        "operationId": "stock_dca_backtest_api_v1_stocks__code__dca_backtest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockDcaBacktestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockDcaBacktestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "个股历史定投 + 分红再投(DRIP)回测模拟器",
         "tags": [
           "stocks"
         ]

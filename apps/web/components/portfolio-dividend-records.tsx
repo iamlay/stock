@@ -123,7 +123,7 @@ export function PortfolioDividendRecords({ code }: { code: string }) {
         <p className="tnum text-2xl font-semibold text-amber">¥{total.toFixed(2)}</p>
       </section>
       <p className="rounded-xl border border-jade/20 bg-jade-soft/50 p-4 text-xs leading-6 text-jade-deep">
-        派息日到账后可手动登记；登记的是实际到账金额。A股分红默认全额到账，实际被扣税时再填写税额。
+        派息日到账后系统自动登记（标记为「自动」），你也可以手动添加或通过「历史分红回溯」补录过往分红。点击编辑或撤销可修正记录。
       </p>
       {active.length ? (
         <div className="space-y-3">
@@ -139,7 +139,15 @@ export function PortfolioDividendRecords({ code }: { code: string }) {
                     <span className="ml-2 rounded-full bg-jade-soft px-2 py-0.5 text-[10px] text-jade-deep">
                       自动
                     </span>
-                  ) : null}
+                  ) : row.source === "backfill" ? (
+                    <span className="ml-2 rounded-full bg-amber-soft px-2 py-0.5 text-[10px] text-amber">
+                      回溯
+                    </span>
+                  ) : (
+                    <span className="ml-2 rounded-full bg-paper px-2 py-0.5 text-[10px] text-ink-soft">
+                      手动
+                    </span>
+                  )}
                 </p>
                 <p className="tnum mt-1 text-xs text-muted">
                   {row.quantity && row.cash_per_share

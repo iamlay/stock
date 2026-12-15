@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import unicodedata
 from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from uuid import uuid4
 
 from sqlalchemy import delete, func, select
@@ -23,6 +25,170 @@ from app.settings import settings
 
 FREE_ACCOUNT_LIMIT = 1
 MEMBER_ACCOUNT_LIMIT = 5
+
+FEE_MARKETS = ("a_share", "etf")
+FEE_RATE_RE = re.compile(r"^(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,6})?$")
+MIN_FEE_RE = re.compile(r"^(?:0|[1-9][0-9]{0,4})(?:\.[0-9]{1,6})?$")
+
+
+def default_market_fee_config() -> dict:
+    return {
+        "buy_fee_rate": None,
+        "sell_fee_rate": None,
+        "sell_tax_rate": None,
+        "min_fee": None,
+        "dividend_tax_rate": None,
+        "auto_fill_fee": False,
+        "auto_calc_dividend_tax": False,
+    }
+
+
+def _trim_decimal_str(value: Decimal) -> str:
+    text = f"{value.normalize():f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def normalize_fee_settings(raw: dict | None) -> dict:
+    out: dict[str, dict] = {}
+    src = raw if isinstance(raw, dict) else {}
+    for market in FEE_MARKETS:
+        item = src.get(market) if isinstance(src.get(market), dict) else {}
+        base = default_market_fee_config()
+        for field in (
+            "buy_fee_rate",
+            "sell_fee_rate",
+            "sell_tax_rate",
+            "min_fee",
+            "dividend_tax_rate",
+        ):
+            val = item.get(field)
+            if isinstance(val, str) and val.strip():
+                base[field] = val.strip()
+        if market == "etf":
+            base["sell_tax_rate"] = None
+        base["auto_fill_fee"] = item.get("auto_fill_fee") is True
+        base["auto_calc_dividend_tax"] = item.get("auto_calc_dividend_tax") is True
+        out[market] = base
+    return out
+
+
+def _clean_rate_field(raw_val: str | None, *, label: str) -> str | None:
+    if raw_val is None:
+        return None
+    if not isinstance(raw_val, str):
+        raise PortfolioError("invalid_fee_rate", f"{label}格式不正确", 422)
+    trimmed = raw_val.strip()
+    if not trimmed:
+        return None
+    if not FEE_RATE_RE.fullmatch(trimmed):
+        raise PortfolioError("invalid_fee_rate", f"{label}需为0–100之间的数字，最多6位小数", 422)
+    dec = Decimal(trimmed)
+    if dec < 0 or dec > Decimal(100):
+        raise PortfolioError("invalid_fee_rate", f"{label}需在0%–100%之间", 422)
+    return _trim_decimal_str(dec)
+
+
+def _clean_min_fee_field(raw_val: str | None) -> str | None:
+    if raw_val is None:
+        return None
+    if not isinstance(raw_val, str):
+        raise PortfolioError("invalid_min_fee", "最低收费格式不正确", 422)
+    trimmed = raw_val.strip()
+    if not trimmed:
+        return None
+    if not MIN_FEE_RE.fullmatch(trimmed):
+        raise PortfolioError("invalid_min_fee", "最低收费需为0–10000之间的非负数字", 422)
+    dec = Decimal(trimmed)
+    if dec < 0 or dec > Decimal(10000):
+        raise PortfolioError("invalid_min_fee", "最低收费需在0–10000元之间", 422)
+    return None if dec == 0 else _trim_decimal_str(dec)
+
+
+def clean_fee_settings(raw: dict) -> dict:
+    if not isinstance(raw, dict) or set(raw.keys()) - set(FEE_MARKETS):
+        raise PortfolioError("invalid_fee_settings", "费率设置市场标识不支持", 422)
+    cleaned: dict[str, dict] = {}
+    allowed_keys = set(default_market_fee_config().keys())
+    for market in FEE_MARKETS:
+        item = raw.get(market)
+        if item is None:
+            cleaned[market] = default_market_fee_config()
+            continue
+        if not isinstance(item, dict) or set(item.keys()) - allowed_keys:
+            raise PortfolioError("invalid_fee_settings", "费率设置字段格式不正确", 422)
+        auto_fill = item.get("auto_fill_fee", False)
+        auto_tax = item.get("auto_calc_dividend_tax", False)
+        if not isinstance(auto_fill, bool) or not isinstance(auto_tax, bool):
+            raise PortfolioError("invalid_fee_settings", "自动计算开关必须为布尔值", 422)
+        sell_tax = _clean_rate_field(item.get("sell_tax_rate"), label="卖出税费率")
+        if market == "etf":
+            if sell_tax not in (None, "0"):
+                raise PortfolioError("invalid_fee_rate", "场内ETF不设卖出税费率", 422)
+            sell_tax = None
+        cleaned[market] = {
+            "buy_fee_rate": _clean_rate_field(item.get("buy_fee_rate"), label="买入费率"),
+            "sell_fee_rate": _clean_rate_field(item.get("sell_fee_rate"), label="卖出费率"),
+            "sell_tax_rate": sell_tax,
+            "min_fee": _clean_min_fee_field(item.get("min_fee")),
+            "dividend_tax_rate": _clean_rate_field(item.get("dividend_tax_rate"), label="分红税率"),
+            "auto_fill_fee": auto_fill,
+            "auto_calc_dividend_tax": auto_tax,
+        }
+    return cleaned
+
+
+def compute_trade_fee(
+    fee_settings: dict | None,
+    market: str,
+    side: str,
+    turnover: Decimal,
+) -> Decimal | None:
+    if market not in FEE_MARKETS or turnover <= 0:
+        return None
+    cfg = normalize_fee_settings(fee_settings)[market]
+    if not cfg["auto_fill_fee"]:
+        return None
+    min_fee = Decimal(cfg["min_fee"]) if cfg["min_fee"] is not None else Decimal(0)
+    if side in {"buy", "snapshot"}:
+        rate_str = cfg["buy_fee_rate"]
+        if rate_str is None and cfg["min_fee"] is None:
+            return None
+        rate = Decimal(rate_str) if rate_str is not None else Decimal(0)
+        commission = turnover * rate / Decimal(100)
+        if min_fee > 0:
+            commission = max(commission, min_fee)
+        return commission.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if side == "sell":
+        rate_str = cfg["sell_fee_rate"]
+        tax_str = cfg["sell_tax_rate"] if market == "a_share" else None
+        if rate_str is None and tax_str is None and cfg["min_fee"] is None:
+            return None
+        commission = Decimal(0)
+        if rate_str is not None or (cfg["min_fee"] is not None and tax_str is None):
+            rate = Decimal(rate_str) if rate_str is not None else Decimal(0)
+            commission = turnover * rate / Decimal(100)
+            if min_fee > 0:
+                commission = max(commission, min_fee)
+        tax = (turnover * Decimal(tax_str) / Decimal(100)) if tax_str is not None else Decimal(0)
+        return (commission + tax).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return None
+
+
+def compute_dividend_tax(
+    fee_settings: dict | None,
+    market: str,
+    gross_amount: Decimal,
+) -> Decimal | None:
+    if market not in FEE_MARKETS or gross_amount <= 0:
+        return None
+    cfg = normalize_fee_settings(fee_settings)[market]
+    if not cfg["auto_calc_dividend_tax"] or cfg["dividend_tax_rate"] is None:
+        return None
+    rate = Decimal(cfg["dividend_tax_rate"])
+    tax = (gross_amount * rate / Decimal(100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return min(gross_amount, max(Decimal(0), tax))
 
 POLICY = {
     "version": "portfolio-positions-2026-10-28.v3",
@@ -87,7 +253,7 @@ def clean_name(name: str) -> str:
 
 
 def account_out(account: PortfolioAccount) -> dict:
-    return {
+    out = {
         key: getattr(account, key)
         for key in (
             "id",
@@ -99,6 +265,29 @@ def account_out(account: PortfolioAccount) -> dict:
             "updated_at",
         )
     }
+    out["fee_settings"] = normalize_fee_settings(account.fee_settings)
+    return out
+
+
+def get_fee_settings(session: Session, user_id: int, account_id: str) -> dict:
+    account = own_account(session, user_id, account_id)
+    return normalize_fee_settings(account.fee_settings)
+
+
+def update_fee_settings(
+    session: Session, user_id: int, account_id: str, fee_settings: dict
+) -> dict:
+    lock_owner(session, user_id)
+    account = own_account(session, user_id, account_id, lock=True)
+    if account.is_archived:
+        raise PortfolioError("account_archived", "账本已归档，请先恢复")
+    cleaned = clean_fee_settings(fee_settings)
+    if normalize_fee_settings(account.fee_settings) != cleaned:
+        account.fee_settings = cleaned
+        account.updated_at = datetime.now(UTC)
+        _audit(session, account, "fee_settings")
+        session.flush()
+    return cleaned
 
 
 def _audit(session: Session, account: PortfolioAccount, action: str) -> None:

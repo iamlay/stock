@@ -9,15 +9,17 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, localcontext
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 import jwt
 from sqlalchemy import func, or_, select
 
 from app.db.models import (
+    DividendReceipt,
     EtfProfile,
     IndexValuation,
     Instrument,
@@ -40,11 +42,16 @@ from app.services.portfolio_ledger import (
     fail,
     text_input,
 )
+from app.services.quote_freshness import (
+    as_utc,
+    is_etf_quote_fresh,
+    is_realtime_quote_fresh,
+)
 from app.settings import settings
 
 RULE = "positions-cny-v3"
 BASES = ("weighted", "net", "dividend")
-DEFAULT_PREFS = dict(basis="weighted", group="", forecast="skip", custom=None)
+DEFAULT_PREFS = dict(basis="weighted", group="", forecast="12", custom=None)
 
 
 def today():
@@ -100,6 +107,7 @@ def project(rows):
                     fees=ZERO,
                     estimated=False,
                     known_since=r.event_date,
+                    holding_since=r.event_date,
                     history_status=r.history_status,
                     has_adjustment=False,
                     count=0,
@@ -131,6 +139,8 @@ def project(rows):
                             reason="baseline_reset",
                         )
                     )
+                    if not s["quantity"] or not q:
+                        s["holding_since"] = r.event_date
                     s.update(
                         known_since=r.event_date,
                         realized_pnl=ZERO,
@@ -179,6 +189,7 @@ def project(rows):
                         fees=ZERO,
                         estimated=False,
                         known_since=r.event_date,
+                        holding_since=r.event_date,
                         snapshot_date=None,
                     )
                 outlay = money(q * price + fees)
@@ -222,6 +233,7 @@ def project(rows):
                     "realized_pnl",
                     "fees",
                     "known_since",
+                    "holding_since",
                     "history_status",
                     "has_adjustment",
                     "cycle_id",
@@ -300,43 +312,55 @@ def history_reference(session, code, preferences, quantity=ZERO):
 
 def quote_reference(session, code):
     quote = session.get(StockRealtimeQuote, code)
-    if quote and quote.price > 0:
-        stamp = quote.quote_time
+    metric = session.get(StockMetric, code)
+    has_metric = metric is not None and metric.price is not None and metric.price > 0
+    if (
+        quote
+        and quote.price > 0
+        and is_realtime_quote_fresh(
+            quote.quote_time,
+            metric.updated_at if has_metric else None,
+        )
+    ):
         return dict(
             price=string(Decimal(quote.price)),
-            at=stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC),
+            at=as_utc(quote.quote_time),
             source="stock_realtime_quotes",
             time_label="报价时间",
         )
-    etf_quote = session.get(RealtimeQuote, code)
-    if etf_quote and etf_quote.price > 0:
-        stamp = etf_quote.quote_time
-        return dict(
-            price=string(Decimal(etf_quote.price)),
-            at=stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC),
-            source="realtime_quotes",
-            time_label="报价时间",
-        )
-    metric = session.get(StockMetric, code)
-    if metric and metric.price is not None and metric.price > 0:
-        stamp = metric.updated_at
+    if has_metric:
         return dict(
             price=string(Decimal(metric.price)),
-            at=stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC),
+            at=as_utc(metric.updated_at),
             source="stock_metrics",
             time_label="行情快照更新时间",
         )
+    etf_quote = session.get(RealtimeQuote, code)
     bar = session.scalar(
         select(MarketDaily)
         .where(MarketDaily.code == code)
         .order_by(MarketDaily.trade_date.desc())
         .limit(1)
     )
-    if bar and bar.close is not None and bar.close > 0:
-        stamp = bar.ingested_at
+    has_bar = bar is not None and bar.close is not None and bar.close > 0
+    if (
+        etf_quote
+        and etf_quote.price > 0
+        and is_etf_quote_fresh(
+            etf_quote.trade_date,
+            bar.trade_date if has_bar else None,
+        )
+    ):
+        return dict(
+            price=string(Decimal(etf_quote.price)),
+            at=as_utc(etf_quote.quote_time),
+            source="realtime_quotes",
+            time_label="报价时间",
+        )
+    if has_bar:
         return dict(
             price=string(Decimal(bar.close)),
-            at=stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC),
+            at=as_utc(bar.ingested_at),
             source="market_daily",
             time_label="日线收盘更新时间",
         )
@@ -383,8 +407,19 @@ def _holdings(session, user_id, account_id):
     rows = entries_for(session, user_id, account_id)
     prefs = position_preferences(rows)
     positions = project(rows)
+    receipt_rows = session.scalars(
+        select(DividendReceipt).where(
+            DividendReceipt.account_id == account.id,
+            DividendReceipt.user_id == user_id,
+            DividendReceipt.status == "active",
+        )
+    ).all()
+    receipts_by_code = defaultdict(list)
+    for rec in receipt_rows:
+        receipts_by_code[rec.code].append(rec)
     known_value = ZERO
     missing = 0
+    current_day = today()
     for p in positions:
         stock = session.get(Instrument, p["code"])
         inst_type = stock.type if stock else "stock"
@@ -399,6 +434,46 @@ def _holdings(session, user_id, account_id):
         )
         quote = quote_reference(session, p["code"])
         q = Decimal(p["quantity"])
+        raw_holding_since = p.get("holding_since") or p["known_since"]
+        holding_since_date = (
+            raw_holding_since
+            if isinstance(raw_holding_since, date)
+            else date.fromisoformat(str(raw_holding_since))
+        )
+        p["holding_days"] = max(0, (current_day - holding_since_date).days) if q > ZERO else 0
+        code_receipts = receipts_by_code.get(p["code"], [])
+        if code_receipts:
+            total_div = sum((Decimal(r.net_amount) for r in code_receipts), ZERO)
+            p["dividends_received"] = string(total_div)
+            known_date = (
+                p["known_since"]
+                if isinstance(p["known_since"], date)
+                else date.fromisoformat(str(p["known_since"]))
+            )
+            eligible = [
+                r
+                for r in code_receipts
+                if (
+                    r.received_date > known_date
+                    if p["date_semantics"] == "end_of_day"
+                    else r.received_date >= known_date
+                )
+            ]
+            eligible_div = sum((Decimal(r.net_amount) for r in eligible), ZERO)
+            if p["costs"]["dividend"]["total"] is not None:
+                div_total = Decimal(p["costs"]["dividend"]["total"]) - eligible_div
+                p["costs"]["dividend"] = dict(
+                    total=string(div_total),
+                    per_share=string(div_total / q) if q > ZERO else None,
+                    status="estimated" if p["estimated"] else "known",
+                )
+            elif p["costs"]["net"]["total"] is not None:
+                div_total = Decimal(p["costs"]["net"]["total"]) - eligible_div
+                p["costs"]["dividend"] = dict(
+                    total=string(div_total),
+                    per_share=string(div_total / q) if q > ZERO else None,
+                    status="estimated" if p["estimated"] else "known",
+                )
         price = Decimal(quote["price"]) if quote else None
         p["quote"] = quote
         p["market_value"] = string(q * price) if price is not None else None
@@ -414,7 +489,6 @@ def _holdings(session, user_id, account_id):
             and inst_type == "etf"
             and etf_idx_yield is not None
             and price is not None
-            and p["preferences"].get("forecast") != "skip"
         ):
             per_share_est = price * etf_idx_yield / Decimal(100)
             annual = string(per_share_est)
@@ -445,11 +519,24 @@ def _holdings(session, user_id, account_id):
         p["price_yield_issues"] = ([p["forecast"]["reason_label"]] if annual is None else []) + (
             ["暂无有效报价"] if price is None else []
         )
-        weighted = p["costs"]["weighted"]["per_share"]
+        cost_yields = {}
+        for b in BASES:
+            ps = p["costs"][b]["per_share"]
+            cost_yields[b] = (
+                string(Decimal(annual) / Decimal(ps) * 100)
+                if annual is not None and ps is not None and Decimal(ps) > ZERO
+                else None
+            )
+        p["cost_yields"] = cost_yields
+        p["weighted_cost_yield"] = cost_yields["weighted"]
+        pref_basis = p["preferences"].get("basis", "weighted")
+        p["active_cost_yield"] = (
+            cost_yields.get(pref_basis) if pref_basis in BASES else cost_yields["weighted"]
+        )
         p["cost_yield"] = (
-            string(Decimal(annual) / Decimal(weighted) * 100)
-            if annual is not None and weighted and Decimal(weighted) > 0
-            else None
+            p["active_cost_yield"]
+            if p["active_cost_yield"] is not None
+            else cost_yields["weighted"]
         )
     cancelled = {r.reverses_id for r in rows if r.reverses_id}
     return dict(
@@ -465,6 +552,7 @@ def _holdings(session, user_id, account_id):
         missing_quotes=missing,
         rule_version=RULE,
         automatic_dividends=False,
+        fee_settings=accounts.normalize_fee_settings(account.fee_settings),
     )
 
 
@@ -535,9 +623,15 @@ def prepare(session, user_id, account_id, data, rows):
             fail("legacy_basis", "旧记录使用加权口径，不能通过更正更换其历史含义")
         if basis == "weighted" and value < 0:
             fail("negative_weighted", "加权平均成本不能为负；请核实券商成本口径")
-        if data["fees"] is not None:
-            fail("snapshot_fees", "已有持仓不再重复添加历史手续费")
-        amount = money(q * value if data["input_mode"] == "per_share" else value)
+        if kind != "snapshot" and data["fees"] is not None:
+            fail("snapshot_fees", "修正或旧版期初不再重复添加历史手续费")
+        fees = (
+            decimal_input(data["fees"])
+            if (kind == "snapshot" and data["fees"] is not None)
+            else ZERO
+        )
+        base_amount = q * value if data["input_mode"] == "per_share" else value
+        amount = money(base_amount + fees)
         if abs(amount) >= Decimal("100000000000000"):
             fail("amount_overflow", "对应总额超过允许范围")
         if not q and amount:
@@ -548,6 +642,8 @@ def prepare(session, user_id, account_id, data, rows):
             fees_known=True,
             date_semantics="end_of_day" if kind in {"snapshot", "rebase"} else "legacy",
         )
+        if kind == "snapshot" and data["fees"] is not None:
+            meta["snapshot_fee"] = string(fees)
         if kind not in {"snapshot", "rebase"}:
             cost = amount
         if kind in {"adjustment", "rebase"} and (not note or not evidence):
@@ -632,7 +728,9 @@ def prepare(session, user_id, account_id, data, rows):
         amount=meta.get("amount")
         if kind in {"snapshot", "opening", "adjustment", "rebase", "bonus", "reinvest"}
         else string(q * price + fees if kind == "buy" else q * price - fees),
-        fees=string(fees) if kind in {"buy", "sell"} else None,
+        fees=string(fees)
+        if (kind in {"buy", "sell"} or (kind == "snapshot" and data["fees"] is not None))
+        else None,
         fees_known=meta["fees_known"],
         resulting_position=position,
         preferences=prefs,
@@ -718,3 +816,110 @@ def confirm(session, user_id, account_id, data, token):
     accounts._audit(session, account, "position_entry")
     session.flush()
     return holdings(session, user_id, account_id)
+
+
+def dividend_references(session, user_id, account_id, code):
+    accounts.lock_owner(session, user_id)
+    accounts.own_account(session, user_id, account_id)
+    if not re.fullmatch(r"\d{6}", code):
+        fail("invalid_code", "股票代码格式不正确")
+    stock = session.get(Instrument, code)
+    if not stock:
+        raise accounts.PortfolioError("not_found", "未找到该股票或场内ETF", 404)
+    rows = entries_for(session, user_id, account_id)
+    with localcontext() as ctx:
+        ctx.prec = 50
+        positions = project(rows)
+        pos = next((p for p in positions if p["code"] == code), None)
+        q = Decimal(pos["quantity"]) if pos else ZERO
+        windows = {
+            w: history_reference(session, code, {"forecast": w, "custom": None}, q)
+            for w in ("12", "36", "60")
+        }
+    return dict(
+        code=code,
+        name=stock.name,
+        quantity=string(q),
+        windows=windows,
+    )
+
+
+def sync_dividend_reference(
+    session,
+    user_id,
+    account_id,
+    *,
+    expected_version: int,
+    forecast: str,
+    request_id: str,
+):
+    if forecast not in {"skip", "12", "36", "60"}:
+        fail("invalid_forecast", "仅支持同步不设置、近1年、近3年或近5年分红参考口径")
+    accounts.lock_owner(session, user_id)
+    rows = entries_for(session, user_id, account_id)
+    marker_prefix = f"sync-forecast:{request_id}:"
+    if any(
+        r.request_id == str(uuid5(NAMESPACE_URL, f"{marker_prefix}{r.code}"))
+        for r in rows
+    ):
+        return dict(updated_count=0, holdings=holdings(session, user_id, account_id))
+    account = writable(session, user_id, account_id, expected_version)
+    with localcontext() as ctx:
+        ctx.prec = 50
+        prefs_map = position_preferences(rows)
+        current_positions = project(rows)
+        active = active_rows(rows)
+        day = today()
+        next_ver = account.version + 1
+        updated_count = 0
+        for pos in current_positions:
+            code = pos["code"]
+            cur_prefs = {**DEFAULT_PREFS, **prefs_map.get(code, {})}
+            if cur_prefs.get("forecast") == forecast and cur_prefs.get("custom") is None:
+                continue
+            new_prefs = {**cur_prefs, "forecast": forecast, "custom": None}
+            entry_id = str(uuid5(NAMESPACE_URL, f"{marker_prefix}{code}"))
+            day_order = 1 + max(
+                (r.day_order for r in active if r.code == code and r.event_date == day),
+                default=0,
+            )
+            meta = dict(
+                rule_version=RULE,
+                input_mode="per_share",
+                input_value="0",
+                fees_known=False,
+                preferences=new_prefs,
+            )
+            entry = PortfolioEntry(
+                id=entry_id,
+                user_id=user_id,
+                account_id=account_id,
+                request_id=entry_id,
+                request_hash=digest(
+                    {"request_id": request_id, "code": code, "forecast": forecast}
+                ),
+                code=code,
+                kind="preference",
+                event_date=day,
+                day_order=day_order,
+                quantity=ZERO,
+                price=ZERO,
+                fees=ZERO,
+                total_cost=ZERO,
+                history_status="since_date",
+                source="manual",
+                note="批量同步分红参考口径",
+                evidence="",
+                reverses_id=None,
+                details=meta,
+                account_version=next_ver,
+                created_at=datetime.now(UTC),
+            )
+            session.add(entry)
+            updated_count += 1
+        if updated_count > 0:
+            account.version = next_ver
+            account.updated_at = datetime.now(UTC)
+            accounts._audit(session, account, "sync_dividend_reference")
+            session.flush()
+    return dict(updated_count=updated_count, holdings=holdings(session, user_id, account_id))

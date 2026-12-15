@@ -209,12 +209,21 @@ def test_missing_quote_is_separate_from_missing_reference(ledger, session, monke
     p = save(ledger, input_data(preferences=dict(forecast="12")))["positions"][0]
     assert p["forecast"]["annual_per_share"] == "1.030000"
     assert p["price_yield"] is None and p["price_yield_status"] == "missing_quote"
-    client, users, _, account = ledger
+    # Legacy "skip" holdings fall back to the 12-month reference by default.
     p = save(
         ledger, input_data(expected_version=2, kind="preference", preferences=dict(forecast="skip"))
     )["positions"][0]
-    assert p["price_yield_status"] == "not_set"
-    assert p["price_yield_issues"] == ["未设置分红参考", "暂无有效报价"]
+    assert p["forecast"]["window"] == "12"
+    assert p["forecast"]["annual_per_share"] == "1.030000"
+    assert p["price_yield"] is None and p["price_yield_status"] == "missing_quote"
+    # When a stock has no dividend records and no quote, both issues are reported separately.
+    session.query(StockDividend).delete()
+    session.commit()
+    p = save(
+        ledger, input_data(expected_version=3, kind="preference", preferences=dict(forecast="12"))
+    )["positions"][0]
+    assert p["price_yield_status"] == "no_records"
+    assert p["price_yield_issues"] == ["所选期间暂无可用分红记录", "暂无有效报价"]
 
 
 def test_empty_window_not_zero_but_custom_zero_is_valid(ledger, session):

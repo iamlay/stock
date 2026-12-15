@@ -20,6 +20,16 @@ import {
   type Preview,
   type StockChoice,
 } from "@/lib/portfolio-positions";
+import {
+  computeAutoTradeFee,
+  defaultFeeSettings,
+  marketForInstrument,
+  marketLabel,
+  normalizeFeeSettings,
+  type FeeSettings,
+} from "@/lib/portfolio-fees";
+import { PortfolioCostBasisDialog } from "@/components/portfolio-cost-basis-dialog";
+import { PortfolioFeeSettingsDialog } from "@/components/portfolio-fee-settings-dialog";
 import { PortfolioStockPicker } from "@/components/portfolio-stock-picker";
 
 const input =
@@ -35,6 +45,8 @@ export function PortfolioPositionForm({
   initialKind = "snapshot",
   correction,
   tradeTabs = false,
+  feeSettings,
+  onFeeSettingsSaved,
   onSaved,
   onCancel,
   onError,
@@ -46,6 +58,8 @@ export function PortfolioPositionForm({
   initialKind?: Kind;
   correction?: Entry;
   tradeTabs?: boolean;
+  feeSettings?: FeeSettings;
+  onFeeSettingsSaved?: (settings: FeeSettings) => void;
   onSaved: (result: Holdings) => void;
   onCancel: () => void;
   onError: (err: unknown) => void;
@@ -60,6 +74,7 @@ export function PortfolioPositionForm({
           currency: "CNY",
           is_active: true,
           listed_on: null,
+          instrument_type: initialPosition.instrument_type,
         }
       : correction
         ? {
@@ -93,14 +108,27 @@ export function PortfolioPositionForm({
   );
   const [fees, setFees] = useState(
     correction
-      ? correction.details?.fees_known === false
-        ? ""
-        : correction.fees
+      ? correction.kind === "snapshot"
+        ? correction.details?.snapshot_fee != null
+          ? amount(correction.details.snapshot_fee)
+          : Number(correction.fees) > 0
+            ? amount(correction.fees)
+            : ""
+        : correction.details?.fees_known === false
+          ? ""
+          : correction.fees
       : "",
   );
-  const [prefs, setPrefs] = useState<Preferences>(
-    initialPosition?.preferences ?? defaultPreferences(),
+  const [feesManual, setFeesManual] = useState(() => Boolean(correction));
+  const [localFeeSettings, setLocalFeeSettings] = useState<FeeSettings>(() =>
+    normalizeFeeSettings(feeSettings ?? defaultFeeSettings()),
   );
+  const [feeDialogOpen, setFeeDialogOpen] = useState(false);
+  const [costHelpOpen, setCostHelpOpen] = useState(false);
+  const [prefs, setPrefs] = useState<Preferences>(() => {
+    const raw = initialPosition?.preferences ?? defaultPreferences();
+    return raw.forecast === "skip" ? { ...raw, forecast: "12" } : raw;
+  });
   const [note, setNote] = useState("");
   const [evidence, setEvidence] = useState(correction?.evidence ?? "");
   const [order, setOrder] = useState(
@@ -111,7 +139,6 @@ export function PortfolioPositionForm({
   const [preview, setPreview] = useState<Preview | null>(null);
   const [payload, setPayload] = useState<PositionInput | null>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
-  const helpDialog = useRef<HTMLDialogElement>(null);
   const alive = useRef(true);
   const token = useRef(getToken());
   const working = useRef(false);
@@ -138,23 +165,62 @@ export function PortfolioPositionForm({
   useEffect(() => {
     if (error) errorBox.current?.focus();
   }, [error]);
+  useEffect(() => {
+    if (feeSettings) {
+      setLocalFeeSettings(normalizeFeeSettings(feeSettings));
+    }
+  }, [feeSettings]);
   const balance = ["snapshot", "opening", "adjustment", "rebase"].includes(
     kind,
   );
+  const canHaveFees = ["snapshot", "buy", "sell"].includes(kind);
   const settingsOnly = kind === "preference";
   const reversal = kind === "reversal";
   const shareOnly = kind === "bonus" || kind === "reinvest";
   const existing = positions.find((p) => p.code === stock?.code);
   const duplicate = kind === "snapshot" && !!existing && !correction;
-  const total = shareOnly
-    ? "0"
-    : balance && mode === "total"
-      ? cost
-      : inputTotal(
+  const activeMarket = marketForInstrument(stock?.instrument_type, stock?.code);
+  const autoFeeValue =
+    !correction && canHaveFees && stock
+      ? computeAutoTradeFee(
+          localFeeSettings,
+          activeMarket,
+          kind,
           quantity,
           cost,
-          balance ? "0" : kind === "sell" && fees ? `-${fees}` : fees,
-        );
+          balance ? mode : "per_share",
+        )
+      : null;
+  useEffect(() => {
+    if (correction || !canHaveFees || feesManual) return;
+    if (autoFeeValue !== null) {
+      setFees(autoFeeValue);
+    } else if (localFeeSettings[activeMarket].auto_fill_fee) {
+      setFees("");
+    }
+  }, [
+    correction,
+    canHaveFees,
+    feesManual,
+    autoFeeValue,
+    localFeeSettings,
+    activeMarket,
+  ]);
+  const total = shareOnly
+    ? "0"
+    : kind === "snapshot"
+      ? mode === "total"
+        ? fees.trim()
+          ? inputTotal("1", cost, fees)
+          : cost
+        : inputTotal(quantity, cost, fees.trim() || "0")
+      : balance && mode === "total"
+        ? cost
+        : inputTotal(
+            quantity,
+            cost,
+            balance ? "0" : kind === "sell" && fees ? `-${fees}` : fees,
+          );
 
   function report(err: unknown) {
     if (!current()) return;
@@ -173,6 +239,7 @@ export function PortfolioPositionForm({
       const position = positions.find((p) => p.code === value.code);
       if (position) setPrefs(position.preferences);
     }
+    if (!correction) setFeesManual(false);
     setStock(value);
     setPreview(null);
   }
@@ -180,6 +247,7 @@ export function PortfolioPositionForm({
     setKind(value);
     setCost(value === "bonus" || value === "reinvest" ? "0" : "");
     setFees("");
+    setFeesManual(false);
     setError("");
     setMode("per_share");
   }
@@ -207,7 +275,7 @@ export function PortfolioPositionForm({
         cost: settingsOnly || reversal ? "0" : shareOnly ? "0" : cost,
         input_mode: balance ? mode : ("per_share" as const),
         basis: basis || prefs.basis || ("weighted" as Basis),
-        fees: balance || reversal || settingsOnly || shareOnly ? null : fees.trim() || null,
+        fees: canHaveFees ? fees.trim() || null : null,
       preferences: {
         ...prefs,
         basis: balance ? (basis as Basis) : prefs.basis,
@@ -365,7 +433,9 @@ export function PortfolioPositionForm({
         <fieldset disabled={busy} className={card}>
           <h3 className="font-medium">
             1 · 选择股票{" "}
-            <span className="ml-2 text-xs text-muted">A股 · 人民币</span>
+            <span className="ml-2 text-xs text-muted">
+              {stock ? `${marketLabel(activeMarket)} · 人民币` : "A股 / 场内ETF · 人民币"}
+            </span>
           </h3>
           <PortfolioStockPicker
             accountId={accountId}
@@ -451,19 +521,20 @@ export function PortfolioPositionForm({
                   : "填写实际成交价，不使用今天行情替代历史价格。"}
             </p>
             {balance ? (
-              <label className="block space-y-2 text-sm">
-                <span>
-                  成本口径{" "}
+              <div className="space-y-2 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="position-basis-select">成本口径</label>
                   <button
                     type="button"
                     aria-label="查看区别"
-                    className="ml-2 text-jade-deep underline"
-                    onClick={() => helpDialog.current?.showModal()}
+                    className="text-xs font-medium text-jade-deep underline"
+                    onClick={() => setCostHelpOpen(true)}
                   >
                     查看区别
                   </button>
-                </span>
+                </div>
                 <select
+                  id="position-basis-select"
                   aria-label="成本口径"
                   className={input}
                   required
@@ -486,7 +557,7 @@ export function PortfolioPositionForm({
                     </option>
                   ))}
                 </select>
-              </label>
+              </div>
             ) : null}
             {shareOnly ? (
               <p className="rounded-lg bg-paper p-4 text-sm leading-6 text-ink-soft">
@@ -520,20 +591,59 @@ export function PortfolioPositionForm({
                     }
                   />
                 </label>
-                {!balance ? (
-                  <label className="space-y-2 text-sm">
-                    <span>本笔全部费用（元，可选）</span>
+                {canHaveFees ? (
+                  <div className="space-y-2 text-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="position-fees-input">
+                        {kind === "snapshot"
+                          ? "交易费用（元，可选）"
+                          : "本笔全部费用（元，可选）"}
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setFeeDialogOpen(true)}
+                        className="text-xs font-medium text-amber hover:underline"
+                      >
+                        费率设置 ›
+                      </button>
+                    </div>
                     <input
+                      id="position-fees-input"
                       className={input}
                       aria-label="费用"
                       inputMode="decimal"
                       maxLength={19}
                       value={fees}
-                      onChange={(e) => setFees(e.target.value)}
-                      placeholder="未填暂按0估算"
+                      onChange={(e) => {
+                        setFeesManual(true);
+                        setFees(e.target.value);
+                      }}
+                      placeholder={
+                        kind === "snapshot"
+                          ? "交易费用（可选，计入总成本）"
+                          : "未填暂按0估算"
+                      }
                       autoComplete="off"
                     />
-                  </label>
+                    {!correction && autoFeeValue !== null ? (
+                      !feesManual ? (
+                        <p className="text-xs text-jade-deep">
+                          已按{marketLabel(activeMarket)}预设费率自动填入（单笔可修改）
+                        </p>
+                      ) : fees !== autoFeeValue ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFeesManual(false);
+                            setFees(autoFeeValue);
+                          }}
+                          className="text-xs text-jade-deep underline"
+                        >
+                          按{marketLabel(activeMarket)}预设费率重算（¥{autoFeeValue}）
+                        </button>
+                      ) : null
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
             )}
@@ -576,11 +686,15 @@ export function PortfolioPositionForm({
               <p className="mt-2 text-xs leading-6 text-muted">
                 {shareOnly
                   ? "只增加股数，平均成本随数量增加而摊薄；不会产生买入支出或手续费。"
-                  : balance
-                    ? "历史费用已体现在填写的成本中，不再重复添加。只知道一种口径时，不推导其他口径。"
-                    : fees.trim()
-                      ? "已包含本笔填写的费用；最终金额以服务端预览为准。"
-                      : "费用未知，当前暂按0估算；可在记录中更正补充。"}
+                  : kind === "snapshot"
+                    ? fees.trim()
+                      ? "已将填写的交易费用计入持仓总成本；如上方成本已含券商税费，可清空交易费用避免重复计入。"
+                      : "未填交易费用时直接按上方成本计入；也可点击右上角「费率设置」按市场自动算费。"
+                    : balance
+                      ? "历史费用已体现在填写的成本中，不再重复添加。只知道一种口径时，不推导其他口径。"
+                      : fees.trim()
+                        ? "已包含本笔填写的费用；最终金额以服务端预览为准。"
+                        : "费用未知，当前暂按0估算；可在记录中更正补充。"}
               </p>
             </div>
           </fieldset>
@@ -592,9 +706,21 @@ export function PortfolioPositionForm({
               <span className="text-xs text-muted">可选</span>
             </h3>
             {settingsOnly ? (
-              <label className="block space-y-2 text-sm">
-                <span>主展示成本口径（不更改账务）</span>
+              <div className="space-y-2 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="position-display-basis-select">
+                    主展示成本口径（不更改账务）
+                  </label>
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-jade-deep underline"
+                    onClick={() => setCostHelpOpen(true)}
+                  >
+                    查看区别
+                  </button>
+                </div>
                 <select
+                  id="position-display-basis-select"
                   className={input}
                   value={prefs.basis}
                   onChange={(e) =>
@@ -607,9 +733,9 @@ export function PortfolioPositionForm({
                     </option>
                   ))}
                 </select>
-              </label>
+              </div>
             ) : null}
-            <details open={settingsOnly || prefs.forecast !== "skip"}>
+            <details open={settingsOnly || prefs.forecast !== "12"}>
               <summary className="cursor-pointer text-sm">设置分红参考</summary>
               <div className="mt-4 space-y-3">
                 <label className="block space-y-2 text-sm">
@@ -617,7 +743,7 @@ export function PortfolioPositionForm({
                   <select
                     className={input}
                     aria-label="分红参考"
-                    value={prefs.forecast}
+                    value={prefs.forecast === "skip" ? "12" : prefs.forecast}
                     onChange={(e) =>
                       setPrefs({
                         ...prefs,
@@ -625,8 +751,7 @@ export function PortfolioPositionForm({
                       })
                     }
                   >
-                    <option value="skip">暂不设置</option>
-                    <option value="12">过去12个月</option>
+                    <option value="12">过去12个月（默认）</option>
                     <option value="36">过去36个月年均</option>
                     <option value="60">过去60个月年均</option>
                     <option value="custom">自定义年度每股分红</option>
@@ -758,36 +883,10 @@ export function PortfolioPositionForm({
           </button>
         </div>
       </form>
-      <dialog
-        ref={helpDialog}
-        className="m-auto w-[calc(100%-2rem)] max-w-xl rounded-xl border border-line bg-surface p-6 text-ink backdrop:bg-black/40"
-      >
-        <h3 className="font-serif text-xl">三种成本，不能互相猜算</h3>
-        <p className="my-4 text-sm leading-7">
-          教学示例（忽略费用）：买入1000股×5元，卖出500股×8元，收到净分红500元，剩500股。
-        </p>
-        <ul className="space-y-3 rounded-lg bg-paper p-4 text-sm">
-          <li>
-            加权平均：2500 ÷ 500 = <strong>5元/股</strong>
-          </li>
-          <li>
-            摊薄成本：(5000 − 4000) ÷ 500 = <strong>2元/股</strong>
-          </li>
-          <li>
-            分红摊薄：(5000 − 4000 − 500) ÷ 500 = <strong>1元/股</strong>
-          </li>
-        </ul>
-        <p className="my-4 text-sm leading-7">
-          只知道其中一种，另外两种保持未知。负摊薄成本表示该口径下净投入已回收，不等于没有风险。不同券商口径可能不同。
-        </p>
-        <button
-          type="button"
-          className={button}
-          onClick={() => helpDialog.current?.close()}
-        >
-          知道了
-        </button>
-      </dialog>
+      <PortfolioCostBasisDialog
+        open={costHelpOpen}
+        onClose={() => setCostHelpOpen(false)}
+      />
       <dialog
         ref={previewDialog}
         onCancel={(e) => {
@@ -828,12 +927,15 @@ export function PortfolioPositionForm({
                         : "买入总支出"}
                     ：¥ {amount(preview.summary.amount)}
                   </p>
-                  {!balance ? (
+                  {!balance ||
+                  (payload.kind === "snapshot" && preview.summary.fees != null) ? (
                     <p>
                       费用：{amount(preview.summary.fees)} 元
-                      {!preview.summary.fees_known
-                        ? "（暂按0估算，待补充）"
-                        : "（已填写）"}
+                      {payload.kind === "snapshot"
+                        ? "（已计入持仓总成本）"
+                        : !preview.summary.fees_known
+                          ? "（暂按0估算，待补充）"
+                          : "（已填写）"}
                     </p>
                   ) : null}
                 </>
@@ -899,6 +1001,31 @@ export function PortfolioPositionForm({
           </>
         ) : null}
       </dialog>
+      <PortfolioFeeSettingsDialog
+        open={feeDialogOpen}
+        accountId={accountId}
+        initialSettings={localFeeSettings}
+        defaultExpandedMarket={activeMarket}
+        onClose={() => setFeeDialogOpen(false)}
+        onSaved={(saved) => {
+          setLocalFeeSettings(saved);
+          onFeeSettingsSaved?.(saved);
+          if (!correction && canHaveFees && (!feesManual || !fees.trim())) {
+            setFeesManual(false);
+            const nextAuto = stock
+              ? computeAutoTradeFee(
+                  saved,
+                  activeMarket,
+                  kind,
+                  quantity,
+                  cost,
+                  balance ? mode : "per_share",
+                )
+              : null;
+            if (nextAuto !== null) setFees(nextAuto);
+          }
+        }}
+      />
     </div>
   );
 }

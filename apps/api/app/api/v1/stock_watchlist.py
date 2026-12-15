@@ -9,7 +9,14 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.v1.stocks import BandOut, StockOut, _band_out, _base_query, _out
+from app.api.v1.stocks import (
+    BandOut,
+    StockOut,
+    _band_out,
+    _base_query,
+    _out,
+    _quotes_by_code,
+)
 from app.db import get_session
 from app.db.models import (
     Instrument,
@@ -25,6 +32,7 @@ from app.security import get_current_user
 from app.services.bollinger import compute_bollinger
 from app.services.entitlements import ensure_watchlist_slot
 from app.services.membership import has_premium_access
+from app.services.quote_freshness import is_realtime_quote_fresh
 
 router = APIRouter(prefix="/stock-watchlist", tags=["stock-watchlist"])
 
@@ -73,7 +81,13 @@ def list_stock_watchlist(
         .where(StockWatchlist.user_id == user.id)
         .order_by(StockWatchlist.created_at.desc())
     ).all()
-    return [_out(instrument, profile, metric) for instrument, profile, metric in rows]
+    quotes = _quotes_by_code(
+        session, [instrument.code for instrument, _, _ in rows]
+    )
+    return [
+        _out(instrument, profile, metric, quotes.get(instrument.code))
+        for instrument, profile, metric in rows
+    ]
 
 
 @router.get(
@@ -134,15 +148,23 @@ def list_enriched_stock_watchlist(
     member = has_premium_access(user)
     items: list[WatchlistStockOut] = []
     for instrument, profile, metric in rows:
-        item = WatchlistStockOut(
-            **_out(instrument, profile, metric).model_dump(),
-            group_name=group_by_code.get(instrument.code, "默认"),
-        )
         quote = quote_by_code.get(instrument.code)
-        if quote is not None:
-            item.price = float(quote.price)
-            item.change_pct = float(quote.change_pct)
-            item.quote_time = quote.quote_time.isoformat()
+        has_metric_price = metric.price is not None and metric.price > 0
+        use_quote = (
+            quote is not None
+            and quote.price > 0
+            and is_realtime_quote_fresh(
+                quote.quote_time,
+                metric.updated_at if has_metric_price else None,
+            )
+        )
+        item = WatchlistStockOut(
+            **_out(
+                instrument, profile, metric, quote if use_quote else None
+            ).model_dump(),
+            group_name=group_by_code.get(instrument.code, "默认"),
+            quote_time=quote.quote_time.isoformat() if use_quote and quote else None,
+        )
         if member:
             bars = bars_by_code.get(instrument.code, [])
             if len(bars) >= 20:
@@ -172,16 +194,22 @@ def list_enriched_stock_watchlist(
                         else None
                     ),
                 )
-            price = float(metric.price) if metric.price is not None else 0
+            metric_price = float(metric.price) if metric.price is not None else 0
+            current_price = (
+                item.price
+                if item.price is not None and item.price > 0
+                else metric_price
+            )
             ttm = float(metric.dividend_yield_ttm or 0)
-            if price > 0 and ttm > 0:
-                annual_cash = price * ttm / 100
+            if metric_price > 0 and current_price > 0 and ttm > 0:
+                annual_cash = metric_price * ttm / 100
                 item.grid_targets = [
                     GridTargetLite(
                         target_yield=target,
                         target_price=round(annual_cash / (target / 100), 2),
                         distance_pct=round(
-                            (annual_cash / (target / 100) / price - 1) * 100, 2
+                            (annual_cash / (target / 100) / current_price - 1) * 100,
+                            2,
                         ),
                     )
                     for target in (5, 5.5, 6)

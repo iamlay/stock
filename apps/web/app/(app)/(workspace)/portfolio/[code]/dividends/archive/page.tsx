@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { DividendArchiveStockSwitcher } from "@/components/dividend-archive-stock-switcher";
 import { DividendArchiveTimeline } from "@/components/dividend-archive-timeline";
+import { StockDcaBacktestSimulator } from "@/components/stock-dca-backtest-simulator";
 import { fetchStock } from "@/lib/stocks";
 
 export const metadata: Metadata = {
@@ -26,14 +28,21 @@ export default async function DividendArchivePage({
   const stock = await fetchStock(code);
   if (!stock) {
     return (
-      <div className="card p-8 text-center">
-        <p className="text-sm text-muted">分红档案暂时无法读取</p>
+      <div className="mx-auto max-w-3xl space-y-5">
         <Link
           href={`/portfolio/${code}`}
-          className="mt-4 inline-block text-sm text-jade-deep"
+          className="inline-block text-sm text-jade-deep"
         >
           ← 返回持仓详情
         </Link>
+        <DividendArchiveStockSwitcher currentCode={code} />
+        <div className="card p-6">
+          <h1 className="font-serif text-xl">{code} 分红档案与定投回测</h1>
+          <p className="mt-2 text-xs leading-6 text-muted">
+            该标的暂无公开个股分红明细（若为场内 ETF，其现金分红及二级市场卖出均免征红利税），你仍可使用下方真实历史行情定投回测模拟器测算长期定投表现。
+          </p>
+        </div>
+        <StockDcaBacktestSimulator code={code} stockName={code} />
       </div>
     );
   }
@@ -163,6 +172,8 @@ export default async function DividendArchivePage({
         </Link>
       </div>
 
+      <DividendArchiveStockSwitcher currentCode={stock.code} />
+
       <div className="rounded-2xl border border-amber/30 bg-amber-soft/30 p-4 text-xs leading-6 text-ink-soft">
         <strong className="text-amber">风险提醒：</strong>
         本页数据基于公开历史分红整理，可能存在瑕疵或遗漏，仅供研究参考。
@@ -258,6 +269,8 @@ export default async function DividendArchivePage({
       </section>
 
       <DividendArchiveTimeline dividends={dividends} latestYear={latestYear} />
+
+      <StockDcaBacktestSimulator code={stock.code} stockName={stock.name} />
     </div>
   );
 }

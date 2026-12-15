@@ -1,4 +1,6 @@
 "use client";
+import { useState } from "react";
+import { PortfolioCostBasisDialog } from "@/components/portfolio-cost-basis-dialog";
 import {
   amount,
   basisLabels,
@@ -17,12 +19,23 @@ export function PortfolioPositionEvidence({
 }: {
   position: Position;
 }) {
+  const [costHelpOpen, setCostHelpOpen] = useState(false);
   return (
     <details>
       <summary className="cursor-pointer text-sm text-jade-deep">
         成本明细与分红依据
       </summary>
       <div className="mt-4 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-muted">三种口径成本对照</span>
+          <button
+            type="button"
+            onClick={() => setCostHelpOpen(true)}
+            className="text-xs font-medium text-jade-deep hover:underline"
+          >
+            成本计算方式说明 ›
+          </button>
+        </div>
         <dl className="grid gap-3 sm:grid-cols-3">
           {(["weighted", "net", "dividend"] as const).map((b) => (
             <div key={b} className="rounded-lg border border-line p-3 text-sm">
@@ -40,7 +53,7 @@ export function PortfolioPositionEvidence({
         </dl>
         <p className="text-sm">
           当前周期记账起点后交易盈亏：{amount(p.realized_pnl)}{" "}
-          元。加权成本股息率：{amount(p.cost_yield)}%。
+          元。加权成本股息率：{amount(p.weighted_cost_yield ?? p.cost_yield)}%。
         </p>
         {p.closed_cycles.length ? (
           <details>
@@ -116,6 +129,10 @@ export function PortfolioPositionEvidence({
           ) : null}
         </div>
       </div>
+      <PortfolioCostBasisDialog
+        open={costHelpOpen}
+        onClose={() => setCostHelpOpen(false)}
+      />
     </details>
   );
 }

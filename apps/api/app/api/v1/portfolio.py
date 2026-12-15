@@ -28,7 +28,9 @@ from app.services.portfolio import (
     delete_account,
     enabled_for,
     export_portfolio,
+    get_fee_settings,
     update_account,
+    update_fee_settings,
 )
 from app.services.rate_limit import check_rate_limit, rate_limit_key
 
@@ -119,6 +121,23 @@ class DeleteAccount(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_version: Annotated[int, Field(ge=1)]
     confirmation: Literal["DELETE"]
+
+
+class MarketFeeConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    buy_fee_rate: Annotated[str | None, Field(max_length=16)] = None
+    sell_fee_rate: Annotated[str | None, Field(max_length=16)] = None
+    sell_tax_rate: Annotated[str | None, Field(max_length=16)] = None
+    min_fee: Annotated[str | None, Field(max_length=16)] = None
+    dividend_tax_rate: Annotated[str | None, Field(max_length=16)] = None
+    auto_fill_fee: StrictBool = False
+    auto_calc_dividend_tax: StrictBool = False
+
+
+class FeeSettingsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    a_share: MarketFeeConfig = Field(default_factory=MarketFeeConfig)
+    etf: MarketFeeConfig = Field(default_factory=MarketFeeConfig)
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -219,6 +238,33 @@ def remove(account_id: str, body: DeleteAccount, session: SessionDep, user: User
         ),
     )
     return {"deleted": True, "retained": "minimal_privacy_acknowledgement_and_deletion_marker"}
+
+
+@router.get(
+    "/accounts/{account_id}/fee-settings",
+    summary="读取本人账本各市场交易费率与分红税率配置",
+)
+def fee_settings_detail(account_id: str, session: SessionDep, user: UserDep) -> dict:
+    return get_fee_settings(session, user.id, account_id)
+
+
+@router.put(
+    "/accounts/{account_id}/fee-settings",
+    summary="保存本人账本各市场交易费率与分红税率配置",
+)
+def fee_settings_save(
+    account_id: str, body: FeeSettingsInput, session: SessionDep, user: UserDep
+) -> dict:
+    write_limit(session, user.id)
+    return commit_mutation(
+        session,
+        lambda: update_fee_settings(
+            session,
+            user.id,
+            account_id,
+            body.model_dump(mode="json"),
+        ),
+    )
 
 
 @router.get("/export", summary="免费导出本人账户、持仓流水、冲正及说明确认")
@@ -473,7 +519,7 @@ class PositionPreferences(BaseModel):
     model_config = ConfigDict(extra="forbid")
     basis: Literal["weighted", "net", "dividend", "unknown"] = "weighted"
     group: Annotated[str, Field(max_length=40)] = ""
-    forecast: Literal["skip", "12", "36", "60", "custom"] = "skip"
+    forecast: Literal["skip", "12", "36", "60", "custom"] = "12"
     custom: Annotated[str | None, Field(max_length=19)] = None
 
 
@@ -533,6 +579,37 @@ class ConfirmPosition(BaseModel):
 class StockSearch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     query: Annotated[str, Field(max_length=64)]
+
+
+class SyncDividendReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: Annotated[int, Field(strict=True, ge=1)]
+    request_id: UUID
+    forecast: Literal["skip", "12", "36", "60"]
+
+
+class BackfillReceiptItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event_id: Annotated[str | None, Field(max_length=120)] = None
+    received_date: date
+    quantity: Annotated[str | None, Field(max_length=19)] = None
+    cash_per_share: Annotated[str | None, Field(max_length=19)] = None
+    gross_amount: Annotated[str | None, Field(max_length=19)] = None
+    tax_amount: Annotated[str | None, Field(max_length=19)] = None
+    net_amount: Annotated[str, Field(max_length=19)]
+    note: Annotated[str, Field(max_length=240)] = ""
+
+    @field_validator("received_date", mode="before")
+    @classmethod
+    def calendar_date_only(cls, value):
+        return CreateEntry.calendar_date_only(value)
+
+
+class BackfillCommitInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: Annotated[int, Field(strict=True, ge=1)]
+    request_id: UUID
+    items: Annotated[list[BackfillReceiptItem], Field(min_length=1, max_length=50)]
 
 
 @router.post("/accounts/{account_id}/stock-search", summary="按名称或代码搜索全部已收录A股")
@@ -595,5 +672,93 @@ def position_confirm(account_id: str, body: ConfirmPosition, session: SessionDep
         session,
         lambda: confirm(
             session, user.id, account_id, body.entry.model_dump(mode="json"), body.preview_token
+        ),
+    )
+
+
+@router.get(
+    "/accounts/{account_id}/holdings/{code}/dividend-references",
+    summary="查询单只持仓近1年/近3年/近5年分红参考口径及报告期明细",
+)
+def position_dividend_references(
+    account_id: str,
+    code: str,
+    session: SessionDep,
+    user: UserDep,
+):
+    from app.services.portfolio_positions import dividend_references
+
+    return dividend_references(session, user.id, account_id, code)
+
+
+@router.post(
+    "/accounts/{account_id}/sync-dividend-reference",
+    summary="将分红参考口径一键同步至账本其他持仓",
+)
+def sync_account_dividend_reference(
+    account_id: str,
+    body: SyncDividendReference,
+    session: SessionDep,
+    user: UserDep,
+):
+    from app.services.portfolio_positions import sync_dividend_reference
+
+    write_limit(session, user.id)
+    return commit_mutation(
+        session,
+        lambda: sync_dividend_reference(
+            session,
+            user.id,
+            account_id,
+            expected_version=body.expected_version,
+            forecast=body.forecast,
+            request_id=str(body.request_id),
+        ),
+    )
+
+
+@router.get(
+    "/accounts/{account_id}/holdings/{code}/dividend-backfill",
+    summary="按交易流水反推近N年历史分红时点持股并核对未记录分红",
+)
+def position_dividend_backfill_preview(
+    account_id: str,
+    code: str,
+    session: SessionDep,
+    user: UserDep,
+    years: int = 5,
+):
+    from app.services.portfolio_backfill import preview_dividend_backfill
+
+    return preview_dividend_backfill(
+        session, user.id, account_id, code, years=years
+    )
+
+
+@router.post(
+    "/accounts/{account_id}/holdings/{code}/dividend-backfill",
+    status_code=201,
+    summary="一键批量补录历史分红回溯结果",
+)
+def position_dividend_backfill_commit(
+    account_id: str,
+    code: str,
+    body: BackfillCommitInput,
+    session: SessionDep,
+    user: UserDep,
+):
+    from app.services.portfolio_backfill import commit_dividend_backfill
+
+    write_limit(session, user.id)
+    return commit_mutation(
+        session,
+        lambda: commit_dividend_backfill(
+            session,
+            user.id,
+            account_id,
+            code,
+            expected_version=body.expected_version,
+            request_id=str(body.request_id),
+            items=[item.model_dump(mode="json") for item in body.items],
         ),
     )

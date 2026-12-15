@@ -152,7 +152,8 @@ def test_signed_and_zero_balances(ledger, basis, cost, expected):
         dict(quantity="1.1"),
         dict(cost="NaN"),
         dict(cost="1e3"),
-        dict(fees="5"),
+        dict(fees="-1"),
+        dict(kind="rebase", fees="5", note="核对", evidence="截图"),
         dict(event_date="2999-01-01"),
         dict(code="007000"),
         dict(cost="999999999999", quantity="999999999999"),
@@ -393,3 +394,95 @@ def test_baseline_must_not_silently_default_financial_input(ledger, field):
     data = input_data()
     data.pop(field)
     call(ledger, "position-preview", data, 422)
+
+
+def test_snapshot_optional_fee_included_in_initial_cost(ledger):
+    result = save(
+        ledger,
+        input_data(
+            kind="snapshot",
+            quantity="100",
+            cost="10",
+            basis="weighted",
+            fees="5",
+        ),
+    )
+    pos = result["positions"][0]
+    assert pos["costs"]["weighted"]["total"] == "1005.000000"
+    assert pos["costs"]["weighted"]["per_share"] == "10.050000"
+    assert pos["fees"] == "5.000000"
+    assert pos["estimated"] is False
+    assert result["entries"][0]["details"]["snapshot_fee"] == "5.000000"
+
+
+def test_fee_settings_crud_isolation_and_calculations(ledger):
+    from decimal import Decimal
+
+    from app.services.portfolio import compute_dividend_tax, compute_trade_fee
+
+    client, _, headers, account = ledger
+    path = f"/api/v1/portfolio/accounts/{account['id']}/fee-settings"
+
+    initial = client.get(path, headers=headers[0])
+    assert initial.status_code == 200
+    assert initial.headers["cache-control"] == "private, no-store"
+    assert initial.json()["a_share"]["auto_fill_fee"] is False
+    assert initial.json()["etf"]["auto_fill_fee"] is False
+
+    # Cross-user access must return 404
+    assert client.get(path, headers=headers[1]).status_code == 404
+
+    # ETF must reject non-zero sell_tax_rate
+    bad_etf = client.put(
+        path,
+        headers=headers[0],
+        json={
+            "a_share": {},
+            "etf": {"sell_tax_rate": "0.05", "auto_fill_fee": True},
+        },
+    )
+    assert bad_etf.status_code == 422
+
+    saved = client.put(
+        path,
+        headers=headers[0],
+        json={
+            "a_share": {
+                "buy_fee_rate": "0.0250",
+                "sell_fee_rate": "0.025",
+                "sell_tax_rate": "0.05",
+                "min_fee": "5.00",
+                "dividend_tax_rate": "10",
+                "auto_fill_fee": True,
+                "auto_calc_dividend_tax": True,
+            },
+            "etf": {
+                "buy_fee_rate": "0.01",
+                "sell_fee_rate": "0.01",
+                "min_fee": "",
+                "dividend_tax_rate": "0",
+                "auto_fill_fee": True,
+                "auto_calc_dividend_tax": False,
+            },
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    cfg = saved.json()
+    assert cfg["a_share"]["buy_fee_rate"] == "0.025"
+    assert cfg["a_share"]["min_fee"] == "5"
+    assert cfg["etf"]["min_fee"] is None
+    assert cfg["etf"]["sell_tax_rate"] is None
+
+    # Verify exact examples from reference specification:
+    # 1) Buy 10,000 CNY @ 0.025%, min 5 -> 5.00
+    assert compute_trade_fee(cfg, "a_share", "buy", Decimal("10000")) == Decimal("5.00")
+    # 2) Buy 30,000 CNY @ 0.025%, min 5 -> 7.50
+    assert compute_trade_fee(cfg, "a_share", "buy", Decimal("30000")) == Decimal("7.50")
+    # 3) Sell 10,000 CNY @ 0.025% (min 5) + 0.05% stamp tax -> 5.00 + 5.00 = 10.00
+    assert compute_trade_fee(cfg, "a_share", "sell", Decimal("10000")) == Decimal("10.00")
+    # 4) ETF buy 10,000 CNY @ 0.01% no min -> 1.00
+    assert compute_trade_fee(cfg, "etf", "buy", Decimal("10000")) == Decimal("1.00")
+    # 5) Dividend tax 500 CNY @ 10% -> 50.00
+    assert compute_dividend_tax(cfg, "a_share", Decimal("500")) == Decimal("50.00")
+    assert compute_dividend_tax(cfg, "etf", Decimal("500")) is None
+

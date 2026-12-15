@@ -27,6 +27,9 @@ import {
   type Position,
 } from "@/lib/portfolio-positions";
 import { PortfolioPositionForm } from "@/components/portfolio-position-form";
+import { PortfolioEditPositionPanel } from "@/components/portfolio-edit-position-panel";
+import { PortfolioFeeSettingsDialog } from "@/components/portfolio-fee-settings-dialog";
+import { normalizeFeeSettings, type FeeSettings } from "@/lib/portfolio-fees";
 
 const button =
   "rounded-lg border border-line px-4 py-2 text-sm disabled:opacity-50 hover:border-jade";
@@ -59,6 +62,10 @@ export function PortfolioLedger({
     position?: Position;
     correction?: Entry;
   } | null>(null);
+  const [feeDialogOpen, setFeeDialogOpen] = useState(false);
+  const activeFeeSettings: FeeSettings = normalizeFeeSettings(
+    data?.fee_settings ?? account.fee_settings,
+  );
   const router = useRouter();
   const alive = useRef(false);
   const token = useRef(getToken());
@@ -210,6 +217,32 @@ export function PortfolioLedger({
             ? a.code.localeCompare(b.code)
             : Number(b.market_value ?? -1) - Number(a.market_value ?? -1),
       ) ?? [];
+  if (
+    editing &&
+    data &&
+    !editing.correction &&
+    editing.position &&
+    (editing.kind === "rebase" || editing.kind === "preference")
+  )
+    return (
+      <PortfolioEditPositionPanel
+        key={editing.id}
+        accountId={account.id}
+        version={data.account_version}
+        position={editing.position}
+        positions={data.positions}
+        onCancel={() => setEditing(null)}
+        onError={(err) => {
+          if (err instanceof PortfolioRequestError && err.status === 401)
+            authFailure(err);
+        }}
+        onSaved={(result, notice) => {
+          setData(result);
+          setEditing(null);
+          refresh(notice || "持仓已更新。");
+        }}
+      />
+    );
   if (editing && data)
     return (
       <PortfolioPositionForm
@@ -221,6 +254,10 @@ export function PortfolioLedger({
         initialPosition={editing.position}
         correction={editing.correction}
         tradeTabs={initialView === "transactions" && !editing.correction}
+        feeSettings={activeFeeSettings}
+        onFeeSettingsSaved={(saved) =>
+          setData((prev) => (prev ? { ...prev, fee_settings: saved } : prev))
+        }
         onCancel={() => setEditing(null)}
         onError={(err) => {
           if (err instanceof PortfolioRequestError && err.status === 401)
@@ -338,14 +375,24 @@ export function PortfolioLedger({
             只
           </p>
         </div>
-        <button
-          type="button"
-          className={`${button} bg-jade text-white`}
-          disabled={!canWrite}
-          onClick={() => open("snapshot")}
-        >
-          ＋ 添加持仓
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className={button}
+            disabled={!canWrite}
+            onClick={() => setFeeDialogOpen(true)}
+          >
+            费率设置
+          </button>
+          <button
+            type="button"
+            className={`${button} bg-jade text-white`}
+            disabled={!canWrite}
+            onClick={() => open("snapshot")}
+          >
+            ＋ 添加持仓
+          </button>
+        </div>
       </div>
       {message ? (
         <p role="status" className="text-sm text-jade-deep">
@@ -570,6 +617,16 @@ export function PortfolioLedger({
           </details>
         </>
       )}
+      <PortfolioFeeSettingsDialog
+        open={feeDialogOpen}
+        accountId={account.id}
+        initialSettings={activeFeeSettings}
+        onClose={() => setFeeDialogOpen(false)}
+        onSaved={(saved) => {
+          setData((prev) => (prev ? { ...prev, fee_settings: saved } : prev));
+          setMessage("费率与税率设置已保存。");
+        }}
+      />
     </section>
   );
 }

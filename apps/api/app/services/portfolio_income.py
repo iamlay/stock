@@ -23,6 +23,7 @@ from app.db.models import (
     DividendEvent,
     DividendEventVersion,
     DividendReceipt,
+    Instrument,
     PortfolioAccount,
     PortfolioEntry,
 )
@@ -974,6 +975,12 @@ def generate_due_receipts(session: Session, *, as_of: date | None = None) -> dic
                 f"stocklab:auto-receipt:{entitlement.id}:{entitlement.payment_date}",
             )
         )
+        instrument = session.get(Instrument, entitlement.code)
+        market = "etf" if (instrument and instrument.type == "etf") else "a_share"
+        gross_dec = Decimal(entitlement.gross_amount)
+        auto_tax = accounts.compute_dividend_tax(account.fee_settings, market, gross_dec)
+        tax_dec = auto_tax if auto_tax is not None else ZERO
+        net_dec = _money(gross_dec - tax_dec)
         row = DividendReceipt(
             id=str(uuid4()),
             account_id=entitlement.account_id,
@@ -984,11 +991,15 @@ def generate_due_receipts(session: Session, *, as_of: date | None = None) -> dic
             cash_per_share=entitlement.cash_per_share,
             received_date=entitlement.payment_date,
             gross_amount=entitlement.gross_amount,
-            tax_amount=ZERO,
-            net_amount=entitlement.gross_amount,
+            tax_amount=tax_dec,
+            net_amount=net_dec,
             status="active",
             source="automatic",
-            note="按公告派息日自动登记，请核对实际到账金额",
+            note=(
+                f"按公告派息日自动登记（已按预设分红税扣减 ¥{tax_dec:.2f}），请核对实际到账金额"
+                if auto_tax is not None and tax_dec > 0
+                else "按公告派息日自动登记，请核对实际到账金额"
+            ),
             request_id=request_id,
             request_hash=hashlib.sha256(request_id.encode()).hexdigest(),
             created_at=datetime.now(UTC),

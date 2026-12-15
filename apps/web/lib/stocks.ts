@@ -1,6 +1,10 @@
-const API_BASE = process.env.API_BASE_URL ?? "http://127.0.0.1:8000";
+const API_BASE =
+  process.env.API_BASE_URL ??
+  process.env.NEXT_PUBLIC_API_BASE_URL ??
+  "https://stock-production-c535.up.railway.app";
 const PUBLIC_API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000";
+  process.env.NEXT_PUBLIC_API_BASE_URL ??
+  (typeof window !== "undefined" ? "" : API_BASE);
 
 export type Stock = {
   code: string;
@@ -327,4 +331,94 @@ export async function searchStocks(query: string): Promise<Stock[]> {  const tex
   } catch {
     return [];
   }
+}
+
+export type StockDcaBacktestSeriesPoint = {
+  date: string;
+  total_invested: number;
+  market_value: number;
+  total_value: number;
+  cumulative_dividends: number;
+  shares: number;
+};
+
+export type StockDcaBacktestResult = {
+  code: string;
+  name: string;
+  requested_years: number;
+  actual_years: number;
+  start_date: string;
+  end_date: string;
+  is_truncated: boolean;
+  coverage_note: string;
+  annual_amount: number;
+  monthly_amount: number;
+  drip_ratio: number;
+  ttm_dividend_per_share: number;
+  projected_annual_dividend: number;
+  projected_yield_on_cost_pct: number | null;
+  extra_shares_from_drip: number;
+  extra_value_from_drip: number;
+  total_invested: number;
+  months_invested: number;
+  final_shares: number;
+  dca_shares: number;
+  drip_shares: number;
+  final_price: number;
+  average_cost_per_share: number | null;
+  net_diluted_cost_per_share: number | null;
+  final_market_value: number;
+  uninvested_cash: number;
+  total_dividends: number;
+  reinvested_dividends: number;
+  pocketed_dividends: number;
+  dividend_events_hit: number;
+  final_total_value: number;
+  total_return_amount: number;
+  total_return_pct: number;
+  annualized_irr_pct: number | null;
+  series: StockDcaBacktestSeriesPoint[];
+};
+
+export async function runStockDcaBacktest(
+  code: string,
+  params: { years: number; annual_amount: number; drip_ratio: number },
+): Promise<StockDcaBacktestResult> {
+  try {
+    const response = await fetch(
+      `${PUBLIC_API_BASE}/api/v1/stocks/${encodeURIComponent(code)}/dca-backtest`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(params),
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000),
+      },
+    );
+    if (response.ok) {
+      return (await response.json()) as StockDcaBacktestResult;
+    }
+    if (response.status !== 404 && response.status !== 422) {
+      let message = "定投回测请求失败";
+      try {
+        const data = await response.json();
+        if (typeof data?.detail === "string") message = data.detail;
+      } catch {
+        /* ignore */
+      }
+      throw new Error(message);
+    }
+  } catch (err) {
+    // Fall through to client + Tencent K-line fallback on 404/network mismatch
+    if (
+      err instanceof Error &&
+      !err.message.includes("Failed to fetch") &&
+      !err.message.includes("Load failed") &&
+      !err.message.includes("aborted")
+    ) {
+      throw err;
+    }
+  }
+  const { clientFallbackDcaBacktest } = await import("./portfolio-xiji-fallback");
+  return clientFallbackDcaBacktest(code, params);
 }

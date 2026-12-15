@@ -6,6 +6,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getToken } from "@/lib/auth";
 import { portfolioRequest, type PortfolioList } from "@/lib/portfolio";
+import { PortfolioFeeSettingsDialog } from "@/components/portfolio-fee-settings-dialog";
+import {
+  computeAutoDividendTax,
+  defaultFeeSettings,
+  marketForInstrument,
+  marketLabel,
+  normalizeFeeSettings,
+  type FeeSettings,
+} from "@/lib/portfolio-fees";
 import { inputTotal, shanghaiToday } from "@/lib/portfolio-positions";
 
 const input =
@@ -25,6 +34,12 @@ export function PortfolioDividendAdd({
   const [quantity, setQuantity] = useState("");
   const [cash, setCash] = useState("");
   const [tax, setTax] = useState("");
+  const [taxManual, setTaxManual] = useState(() => Boolean(receiptId));
+  const [instrumentType, setInstrumentType] = useState<string | null>(null);
+  const [feeSettings, setFeeSettings] = useState<FeeSettings>(() =>
+    defaultFeeSettings(),
+  );
+  const [feeDialogOpen, setFeeDialogOpen] = useState(false);
   const [date, setDate] = useState(shanghaiToday());
   const [note, setNote] = useState("");
   const [loading, setLoading] = useState(true);
@@ -46,13 +61,24 @@ export function PortfolioDividendAdd({
       }
       setAccountId(first.id);
       setVersion(first.version);
+      setFeeSettings(normalizeFeeSettings(first.fee_settings));
       const holdings = await portfolioRequest<{
-        positions: { code: string; name: string; quantity: string }[];
+        fee_settings?: FeeSettings;
+        positions: {
+          code: string;
+          name: string;
+          quantity: string;
+          instrument_type?: string;
+        }[];
       }>(`/accounts/${first.id}/holdings`);
+      if (holdings.fee_settings) {
+        setFeeSettings(normalizeFeeSettings(holdings.fee_settings));
+      }
       const position = holdings.positions.find((row) => row.code === code);
       if (position) {
         setName(position.name);
         setQuantity(position.quantity.replace(/\.0+$/, ""));
+        setInstrumentType(position.instrument_type ?? null);
       }
       if (receiptId) {
         const income = await portfolioRequest<{
@@ -93,7 +119,22 @@ export function PortfolioDividendAdd({
     void load();
   }, [load]);
 
+  const activeMarket = marketForInstrument(instrumentType, code);
   const gross = inputTotal(quantity || "0", cash || "0", "0");
+  const autoTax =
+    !receiptId && gross != null
+      ? computeAutoDividendTax(feeSettings, activeMarket, gross)
+      : null;
+
+  useEffect(() => {
+    if (receiptId || taxManual) return;
+    if (autoTax !== null) {
+      setTax(autoTax);
+    } else if (feeSettings[activeMarket].auto_calc_dividend_tax) {
+      setTax("");
+    }
+  }, [receiptId, taxManual, autoTax, feeSettings, activeMarket]);
+
   const taxValue = Number(tax || "0");
   const grossValue = gross == null ? null : Number(gross);
   const net =
@@ -169,7 +210,9 @@ export function PortfolioDividendAdd({
         <h1 className="mt-1 font-serif text-2xl">
           {code} {name}
         </h1>
-        <p className="mt-1 text-sm text-muted">A股 · 人民币</p>
+        <p className="mt-1 text-sm text-muted">
+          {marketLabel(activeMarket)} · 人民币
+        </p>
       </div>
       {error ? <p className="text-sm text-loss">{error}</p> : null}
       <form onSubmit={submit} className="space-y-5">
@@ -213,25 +256,44 @@ export function PortfolioDividendAdd({
           <div className="rounded-xl border border-amber/30 bg-amber-soft/30 p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-medium text-amber">红利税（选填）</span>
-              <button
-                type="button"
-                onClick={() => taxHelp.current?.showModal()}
-                className="flex h-6 w-6 items-center justify-center rounded-full border border-amber/40 text-xs text-amber"
-                aria-label="红利税说明"
-              >
-                ?
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFeeDialogOpen(true)}
+                  className="text-xs font-medium text-amber hover:underline"
+                >
+                  费率设置 ›
+                </button>
+                <button
+                  type="button"
+                  onClick={() => taxHelp.current?.showModal()}
+                  className="flex h-6 w-6 items-center justify-center rounded-full border border-amber/40 text-xs text-amber"
+                  aria-label="红利税说明"
+                >
+                  ?
+                </button>
+              </div>
             </div>
             <input
               value={tax}
-              onChange={(event) => setTax(event.target.value)}
+              onChange={(event) => {
+                setTaxManual(true);
+                setTax(event.target.value);
+              }}
               inputMode="decimal"
               placeholder="扣税金额"
               className={`${input} mt-3`}
             />
-            <p className="mt-2 text-xs leading-6 text-muted">
-              A股分红默认全额到账，如实际被扣税可手动填写。
-            </p>
+            {!receiptId && autoTax !== null && !taxManual ? (
+              <p className="mt-2 text-xs leading-6 text-jade-deep">
+                已按{marketLabel(activeMarket)}预设分红税率（
+                {feeSettings[activeMarket].dividend_tax_rate}%）自动计算，单笔仍可修改。
+              </p>
+            ) : (
+              <p className="mt-2 text-xs leading-6 text-muted">
+                默认全额到账，如实际被扣税可手动填写，或在「费率设置」中开启分红税自动计算。
+              </p>
+            )}
           </div>
           <label className="block space-y-2 text-sm">
             <span>实际到账金额 *</span>
@@ -299,6 +361,23 @@ export function PortfolioDividendAdd({
           </p>
         </div>
       </dialog>
+      {accountId ? (
+        <PortfolioFeeSettingsDialog
+          open={feeDialogOpen}
+          accountId={accountId}
+          initialSettings={feeSettings}
+          defaultExpandedMarket={activeMarket}
+          onClose={() => setFeeDialogOpen(false)}
+          onSaved={(saved) => {
+            setFeeSettings(saved);
+            if (!receiptId && (!taxManual || !tax.trim()) && gross != null) {
+              setTaxManual(false);
+              const nextTax = computeAutoDividendTax(saved, activeMarket, gross);
+              if (nextTax !== null) setTax(nextTax);
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }

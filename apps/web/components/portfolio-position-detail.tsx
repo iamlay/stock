@@ -3,22 +3,28 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { PortfolioPositionEvidence } from "@/components/portfolio-position-evidence";
+import { PortfolioCostBasisDialog } from "@/components/portfolio-cost-basis-dialog";
 import {
-  amount,
-  basisLabels,
-  type Position,
-  type Entry,
-  type Kind,
-} from "@/lib/portfolio-positions";
+  PortfolioMetricHelpDialog,
+  type MetricHelpTopic,
+} from "@/components/portfolio-metric-help-dialog";
+import { PortfolioPositionEvidence } from "@/components/portfolio-position-evidence";
+import { portfolioRequest } from "@/lib/portfolio";
 import {
   displayMoney,
   displayNumber,
-  displayQuantity,
   displayPercent,
+  displayQuantity,
   shortBasis,
 } from "@/lib/portfolio-display";
-import { portfolioRequest } from "@/lib/portfolio";
+import { computeFifoDividendTaxQuota } from "@/lib/portfolio-fifo-tax";
+import {
+  amount,
+  basisLabels,
+  type Entry,
+  type Kind,
+  type Position,
+} from "@/lib/portfolio-positions";
 
 type IncomeSnapshot = {
   receipts: {
@@ -29,6 +35,19 @@ type IncomeSnapshot = {
 };
 
 const card = "min-w-0 rounded-2xl border border-line/50 bg-surface p-5 sm:p-6";
+
+const helpBtnClass =
+  "inline-flex h-4 w-4 items-center justify-center rounded-full border border-line text-[10px] text-muted hover:border-jade hover:text-jade-deep";
+
+function formatHoldingSpan(days: number): string {
+  if (days < 30) return days <= 0 ? "今日建仓" : "不足 1 个月";
+  if (days >= 365) {
+    const yrs = (days / 365).toFixed(1).replace(/\.0$/, "");
+    return `约 ${yrs} 年`;
+  }
+  return `约 ${Math.max(1, Math.round(days / 30))} 个月`;
+}
+
 export function PortfolioPositionDetail({
   position: p,
   entries,
@@ -45,6 +64,9 @@ export function PortfolioPositionDetail({
   onDelete: (p: Position) => void;
 }) {
   const [income, setIncome] = useState<IncomeSnapshot | null>(null);
+  const [costHelpOpen, setCostHelpOpen] = useState(false);
+  const [metricHelp, setMetricHelp] = useState<MetricHelpTopic | null>(null);
+
   useEffect(() => {
     let active = true;
     portfolioRequest<IncomeSnapshot>(`/accounts/${accountId}/income`)
@@ -56,34 +78,78 @@ export function PortfolioPositionDetail({
       active = false;
     };
   }, [accountId]);
-  const cost =
+
+  const received =
+    income != null
+      ? income.receipts
+          .filter((row) => row.code === p.code && row.status === "active")
+          .reduce((sum, row) => sum + Number(row.net_amount), 0)
+      : p.dividends_received != null
+        ? Number(p.dividends_received)
+        : null;
+
+  const rawSelectedCost =
     p.preferences.basis === "unknown" ? null : p.costs[p.preferences.basis];
+  // When user selects 'dividend' basis on a buy cycle with 0 received dividends so far, net == dividend cost.
+  const cost =
+    rawSelectedCost?.per_share == null &&
+    p.preferences.basis === "dividend" &&
+    received === 0 &&
+    p.costs.net.per_share != null
+      ? p.costs.net
+      : rawSelectedCost;
+
   const closed = /^0(?:\.0+)?$/.test(p.quantity);
   const quoteTime = p.quote
     ? new Date(p.quote.at).toLocaleString("zh-CN", {
         timeZone: "Asia/Shanghai",
       })
     : null;
-  const received = income
-    ? income.receipts
-        .filter((row) => row.code === p.code && row.status === "active")
-        .reduce((sum, row) => sum + Number(row.net_amount), 0)
-    : null;
+
+  const activeCostYield =
+    p.active_cost_yield ??
+    (p.preferences.basis !== "unknown"
+      ? p.cost_yields?.[p.preferences.basis]
+      : null) ??
+    (cost?.per_share != null &&
+    Number(cost.per_share) > 0 &&
+    p.forecast.annual_per_share != null
+      ? String(
+          (Number(p.forecast.annual_per_share) / Number(cost.per_share)) * 100,
+        )
+      : p.cost_yield);
+
   const netInvested =
     p.costs.net.total == null ? null : Number(p.costs.net.total);
   const payback =
-    received != null && netInvested != null && netInvested > 0
-      ? Math.min(100, Math.max(0, (received / netInvested) * 100))
+    received != null && netInvested != null
+      ? netInvested <= 0
+        ? 100
+        : Math.min(100, Math.max(0, (received / netInvested) * 100))
       : null;
   const remaining =
     received != null && netInvested != null
       ? Math.max(netInvested - received, 0)
       : null;
-  const annual = p.forecast.annual_amount == null ? null : Number(p.forecast.annual_amount);
+  const annual =
+    p.forecast.annual_amount == null ? null : Number(p.forecast.annual_amount);
   const paybackYears =
     remaining != null && annual != null && annual > 0
       ? remaining / annual
       : null;
+
+  const holdingDays =
+    p.holding_days ??
+    Math.max(
+      0,
+      Math.floor(
+        (Date.now() -
+          new Date(`${p.holding_since ?? p.known_since}T00:00:00+08:00`).getTime()) /
+          86_400_000,
+      ),
+    );
+  const fifoTax = computeFifoDividendTaxQuota(p, entries);
+
   return (
     <div className="space-y-4" data-testid="position-detail">
       <header className="flex flex-wrap items-center justify-between gap-4 py-2">
@@ -93,10 +159,13 @@ export function PortfolioPositionDetail({
             {p.name}
           </h1>
           <p className="mt-3 flex flex-wrap gap-2 text-xs text-muted">
-            <span className="rounded bg-jade-soft px-2 py-1 text-jade-deep">
-              A股
+            <span className="rounded bg-amber-soft px-2 py-1 font-medium text-amber">
+              {p.instrument_type === "etf" ? "ETF" : "A股"}
             </span>
             <span className="rounded bg-surface px-2 py-1">人民币资产</span>
+            {p.industry ? (
+              <span className="rounded bg-surface px-2 py-1">{p.industry}</span>
+            ) : null}
             <span className="px-2 py-1">
               {p.preferences.group || "未分组"}
               {closed ? " · 已清仓" : ""}
@@ -108,37 +177,44 @@ export function PortfolioPositionDetail({
           <p className="mt-1">{closed ? "已清仓" : "持仓中"}</p>
         </div>
       </header>
-      <section className="rounded-2xl border border-jade/20 bg-jade-soft p-5 sm:p-7">
+
+      {/* Hero Annual Dividend Reference Card (Screenshot 1) */}
+      <section className="rounded-2xl border border-amber/25 bg-gradient-to-br from-amber-soft/70 via-amber-soft/35 to-surface p-5 sm:p-7">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="font-medium text-jade-deep">年度分红参考</h2>
+          <h2 className="font-medium text-amber">参考年分红</h2>
           <button
-            className="text-xs text-jade-deep underline underline-offset-4 disabled:opacity-50"
+            type="button"
+            className="text-xs text-ink-soft underline underline-offset-4 hover:text-amber disabled:opacity-50"
             disabled={!canWrite}
             onClick={() => onEdit("preference", p)}
           >
-            调整参考
+            觉得不准？
           </button>
         </div>
         <p
           data-testid="position-annual-reference"
-          className="mt-4 break-all text-4xl font-semibold tabular-nums text-jade-deep"
+          className="mt-4 break-all text-4xl font-semibold tabular-nums text-amber"
         >
           {displayMoney(p.forecast.annual_amount)}
         </p>
-        <p className="mt-3 text-sm text-jade-deep">
+        <p className="mt-3 text-sm text-ink-soft">
           {p.forecast.annual_per_share == null
             ? p.forecast.reason_label || "分红参考待补齐"
-            : `每股 ${displayMoney(p.forecast.annual_per_share)} × ${displayQuantity(p.quantity)} 股 · 税前`}
+            : `每股 ¥${displayNumber(p.forecast.annual_per_share, 4)} × ${displayQuantity(p.quantity)}股`}
         </p>
         <p className="mt-2 text-xs leading-6 text-muted">
           {p.forecast.status === "user_estimate"
-            ? "自定义年度参考"
+            ? "自定义年度分红参考"
             : p.forecast.status === "historical_reference"
-              ? `已收录历史参考 · 过去${p.forecast.window}个月`
-              : "可在分红参考设置中调整"}
-          ，不代表未来派息或实际到账。
+              ? `基于近${Number(p.forecast.window) / 12}年已收录派息年均测算`
+              : p.forecast.status === "etf_index_yield_reference"
+                ? "按跟踪指数最新股息率折算（ETF分红免征红利税）"
+                : "可在编辑持仓中切换近1/3/5年或自定义口径"}
+          ，不代表未来实际到账。
         </p>
       </section>
+
+      {/* Current Market Value Card */}
       <section
         className={`${card} flex flex-wrap items-center justify-between gap-3`}
       >
@@ -157,27 +233,83 @@ export function PortfolioPositionDetail({
               ? `${p.quote.time_label || "报价时间"} · ${quoteTime}`
               : "暂无有效报价"}
           </p>
-          <p className="mt-2">
+          <p className="tnum mt-2 font-medium">
             {p.quote
-              ? `${displayMoney(p.quote.price)} × ${displayQuantity(p.quantity)} 股`
+              ? `${displayMoney(p.quote.price)} × ${displayQuantity(p.quantity)}股`
               : "有有效报价后计算市值"}
           </p>
         </div>
       </section>
-      <div className="grid grid-cols-2 gap-3 sm:gap-4">
-        <section className={card}>
-          <h2 className="text-sm text-muted">加权成本息率</h2>
-          <p className="mt-3 break-all text-2xl font-semibold tabular-nums">
-            {displayPercent(p.cost_yield)}
-          </p>
-          <p className="mt-2 text-xs leading-5 text-muted">
-            {p.cost_yield == null
-              ? "需有效分红参考及大于0的加权成本"
-              : `按加权成本 ${displayMoney(p.costs.weighted.per_share)} /股计算`}
+
+      {/* Holding Days Card (Screenshot 1) */}
+      {!closed ? (
+        <section
+          className={`${card} flex items-center justify-between gap-3 py-4`}
+        >
+          <div className="flex items-center gap-2">
+            <span aria-hidden="true" className="text-base">
+              📅
+            </span>
+            <h2 className="text-sm text-ink-soft">持股天数</h2>
+            <button
+              type="button"
+              onClick={() => setMetricHelp("holding_days")}
+              aria-label="持股天数说明"
+              className={helpBtnClass}
+            >
+              ?
+            </button>
+          </div>
+          <p className="tnum text-right">
+            <strong className="text-xl font-semibold">{holdingDays}</strong>
+            <span className="ml-1 text-xs text-muted">天</span>
+            <span className="ml-2 text-xs text-muted">
+              {formatHoldingSpan(holdingDays)}
+            </span>
           </p>
         </section>
+      ) : null}
+
+      {/* 2x2 Metrics Grid (Screenshot 1) */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
         <section className={card}>
-          <h2 className="text-sm text-muted">股价息率</h2>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-sm text-muted">成本息率</h2>
+            <button
+              type="button"
+              onClick={() => setMetricHelp("cost_yield")}
+              aria-label="成本息率说明"
+              className={helpBtnClass}
+            >
+              ?
+            </button>
+          </div>
+          <p className="mt-3 break-all text-2xl font-semibold tabular-nums">
+            {cost?.total != null && Number(cost.total) <= 0
+              ? "已回本"
+              : displayPercent(activeCostYield)}
+          </p>
+          <p className="mt-2 text-xs leading-5 text-muted">
+            {cost?.total != null && Number(cost.total) <= 0
+              ? "零/负成本持仓，纯享分红"
+              : cost?.per_share != null
+                ? `成本 ¥${displayNumber(cost.per_share, 4)}`
+                : "补充对应口径成本后计算"}
+          </p>
+        </section>
+
+        <section className={card}>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-sm text-muted">股价息率</h2>
+            <button
+              type="button"
+              onClick={() => setMetricHelp("price_yield")}
+              aria-label="股价息率说明"
+              className={helpBtnClass}
+            >
+              ?
+            </button>
+          </div>
           <p
             data-testid="position-price-yield"
             className="mt-3 break-all text-2xl font-semibold tabular-nums text-jade-deep"
@@ -187,204 +319,299 @@ export function PortfolioPositionDetail({
           <p className="mt-2 text-xs leading-5 text-muted">
             {p.price_yield == null
               ? p.price_yield_issues?.join("；") || "分红参考或报价待补齐"
-              : "年度每股分红参考 ÷ 当前报价"}
+              : p.quote
+                ? `基于最新价 ${displayMoney(p.quote.price)}`
+                : "年度每股分红参考 ÷ 当前报价"}
           </p>
         </section>
+
         <section className={card}>
           <h2 className="text-sm text-muted">持仓数量</h2>
           <p className="mt-3 break-all text-2xl font-semibold tabular-nums">
             {displayQuantity(p.quantity)}
-            <span className="ml-1 text-sm font-normal">股</span>
+            <span className="ml-1 text-sm font-normal text-muted">股</span>
           </p>
         </section>
+
         <section className={card}>
-          <h2 className="text-sm text-muted">当前成本</h2>
-          <p className="mt-3 break-all text-2xl font-semibold tabular-nums">
-            {cost?.per_share == null
-              ? "—"
-              : `¥${displayNumber(cost.per_share, 4)}`}
-          </p>
-          <p className="mt-2 text-xs text-jade-deep">
-            {shortBasis[p.preferences.basis]} · 元/股
-          </p>
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-sm text-muted">当前成本</h2>
+            <button
+              type="button"
+              onClick={() => setCostHelpOpen(true)}
+              aria-label="成本计算方式说明"
+              className={helpBtnClass}
+            >
+              ?
+            </button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-baseline gap-2">
+            <p className="break-all text-2xl font-semibold tabular-nums">
+              {cost?.per_share == null
+                ? "—"
+                : `¥${displayNumber(cost.per_share, 4)}`}
+            </p>
+            <span className="rounded bg-jade-soft px-1.5 py-0.5 text-[11px] font-medium text-jade-deep">
+              {shortBasis[p.preferences.basis]}
+            </span>
+          </div>
         </section>
       </div>
-      {cost?.total != null &&
-      p.preferences.basis !== "weighted" &&
-      Number(cost.total) <= 0 ? (
-        <p className="text-sm text-jade-deep">
-          所选口径下净投入已回收，不再计算负分母股息率。
-        </p>
-      ) : null}
-      <section
-        className={`${card} flex flex-wrap justify-between gap-2 text-sm`}
-      >
-        <h2 className="text-muted">记账起点</h2>
-        <p>
-          {p.known_since}
-          {p.date_semantics === "end_of_day" ? " · 日终快照" : " · 原记录日期"}
-        </p>
-        <p className="w-full text-xs leading-6 text-muted">
-          起点前的持仓历史未知，不作为首次买入日期或完整持股天数。
-          {p.estimated ? "含未知费用，成本及盈亏为估算。" : ""}
-          {p.history_status === "incomplete"
-            ? "期间记录仍有缺失，请补充核对。"
-            : ""}
-        </p>
+
+      {/* Cumulative Dividends Received Card */}
+      <section className={`${card} flex items-center justify-between gap-3`}>
+        <h2 className="text-sm text-muted">累计已获分红</h2>
+        <strong className="tnum text-2xl font-semibold text-amber">
+          {received == null ? "—" : displayMoney(String(received))}
+        </strong>
       </section>
+
+      {/* Dividend Payback Progress Card (Screenshot 1, 2, 3) */}
       <section className={card}>
-        <div className="flex justify-between gap-3">
-          <h2 className="text-sm text-muted">累计已获分红</h2>
-          <strong className="text-xl text-amber">
-            {received == null ? "—" : displayMoney(String(received))}
-          </strong>
-        </div>
-        <p className="mt-2 text-xs text-muted">
-          {received == null
-            ? "收息数据暂不可用；未知金额不计作0。"
-            : "来自本账本已确认的实际到账记录，按净额统计。"}
-        </p>
-      </section>
-      <section className={card}>
-        <div className="flex justify-between gap-3">
-          <h2 className="font-medium">分红回本进度</h2>
-          <span className="text-xl font-semibold text-amber">
-            {payback == null ? "—" : `${payback.toFixed(1)}%`}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5">
+            <h2 className="font-medium">分红回本进度</h2>
+            <button
+              type="button"
+              onClick={() => setMetricHelp("payback")}
+              aria-label="分红回本进度说明"
+              className={helpBtnClass}
+            >
+              ?
+            </button>
+          </div>
+          <span className="tnum text-xl font-semibold text-amber">
+            {payback == null ? "—" : `${payback.toFixed(2)}%`}
           </span>
         </div>
-        <div className="mt-3 h-2 overflow-hidden rounded-full bg-line/50">
+        <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-line/40">
           <div
-            className="h-full rounded-full bg-amber"
+            className="h-full rounded-full bg-amber transition-all"
             style={{ width: `${payback ?? 0}%` }}
           />
         </div>
-        <dl className="mt-4 space-y-2 text-sm">
+        <dl className="mt-4 space-y-2.5 text-sm">
           <div className="flex justify-between gap-3">
             <dt className="text-muted">净投入</dt>
-            <dd className="tnum">
+            <dd className="tnum font-medium">
               {netInvested == null ? "—" : displayMoney(String(netInvested))}
             </dd>
           </div>
           <div className="flex justify-between gap-3">
             <dt className="text-muted">已收回分红</dt>
-            <dd className="tnum text-amber">
+            <dd className="tnum font-medium text-amber">
               {received == null ? "—" : displayMoney(String(received))}
             </dd>
           </div>
           <div className="flex justify-between gap-3">
             <dt className="text-muted">剩余待回收</dt>
-            <dd className="tnum">
+            <dd className="tnum font-medium">
               {remaining == null ? "—" : displayMoney(String(remaining))}
             </dd>
           </div>
           <div className="flex justify-between gap-3">
-            <dt className="text-muted">按当前年度分红参考预计回本</dt>
-            <dd className="tnum">
-              {paybackYears == null ? "—" : `${paybackYears.toFixed(1)} 年`}
+            <dt className="text-muted">参考回本</dt>
+            <dd className="tnum font-medium">
+              {remaining === 0
+                ? "已完全回本"
+                : paybackYears == null
+                  ? "—"
+                  : `${paybackYears.toFixed(1)}年`}
             </dd>
           </div>
         </dl>
-        <p className="mt-3 text-xs leading-6 text-muted">
-          净投入为“摊薄成本”口径，不是累计买入金额；预计回本按当前年度分红参考静态推算，
-          不保证未来派息，也不构成收益承诺。
+        <p className="mt-4 rounded-xl bg-amber-soft/35 px-3.5 py-2.5 text-xs text-amber">
+          每一次分红，都在缩短回本的距离 🌱
         </p>
       </section>
+
+      {/* A-Share FIFO Dividend Tax-Free Sellable Quota Card (Cross-pollinated from StockApp iOS!) */}
+      {!closed ? (
+        <section className={card}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-sm font-medium">
+              <span aria-hidden="true">🛡️</span>
+              <span>A 股红利税免税卖出额度（FIFO 先进先出）</span>
+            </h2>
+            <span className="text-xs text-muted">
+              {fifoTax.isEtfExempt ? "场内 ETF 免税" : "按持有批次推算"}
+            </span>
+          </div>
+          {fifoTax.isEtfExempt ? (
+            <p className="mt-3 rounded-xl bg-jade-soft/50 px-3.5 py-2.5 text-xs text-jade-deep">
+              场内 ETF 现金分红及二级市场卖出均免征股息红利个人所得税（0%）。
+            </p>
+          ) : (
+            <>
+              <div className="mt-3 grid grid-cols-3 gap-2.5 text-center text-xs">
+                <div className="rounded-xl bg-jade-soft/45 p-3">
+                  <p className="text-muted">满1年免税 (0%)</p>
+                  <p className="tnum mt-1 text-base font-semibold text-jade-deep">
+                    {fifoTax.taxFreeShares} 股
+                  </p>
+                </div>
+                <div className="rounded-xl bg-amber-soft/35 p-3">
+                  <p className="text-muted">1月~1年 (10%)</p>
+                  <p className="tnum mt-1 text-base font-semibold text-amber">
+                    {fifoTax.tenPercentTaxShares} 股
+                  </p>
+                </div>
+                <div className="rounded-xl bg-paper p-3">
+                  <p className="text-muted">1月内 (20%)</p>
+                  <p className="tnum mt-1 text-base font-semibold text-ink-soft">
+                    {fifoTax.twentyPercentTaxShares} 股
+                  </p>
+                </div>
+              </div>
+              <p className="mt-2.5 text-xs leading-5 text-muted">
+                {fifoTax.daysUntilNextTaxFree != null
+                  ? `提示：最早一批未满 1 年持仓再持有 ${fifoTax.daysUntilNextTaxFree} 天即可转为免红利税可卖额度。`
+                  : "当前全部持仓均已满 1 年，卖出无需补缴股息红利税。"}
+                {fifoTax.hasSnapshotBaseline
+                  ? "（含快照/调整基准，按记账日起保守估算）"
+                  : ""}
+              </p>
+            </>
+          )}
+        </section>
+      ) : null}
+
+      {/* 6-Item Secondary Navigation Menu (Screenshot 2) */}
       <section className="overflow-hidden rounded-2xl border border-line/50 bg-surface">
         <div className="flex items-center justify-between gap-3 border-b border-line/50 p-5">
-          <Link href={`/portfolio/${p.code}/transactions`} className="min-w-0">
-            <span>
-              交易明细
-              <span className="mt-1 block text-xs text-muted">
-                支持买入、卖出、送股、分红复投等记录
-              </span>
+          <Link href={`/portfolio/${p.code}/transactions`} className="min-w-0 flex-1">
+            <span className="flex items-center gap-2.5 font-medium">
+              <span aria-hidden="true">📋</span>
+              <span>交易明细</span>
+            </span>
+            <span className="mt-1 block pl-7 text-xs text-muted">
+              支持记录买入、卖出、送股、分红复投等记录
             </span>
           </Link>
           <Link
             href={`/portfolio/${p.code}/transactions`}
-            className="shrink-0 rounded-full bg-ink px-3 py-1 text-xs text-paper"
+            className="shrink-0 rounded-full bg-ink px-3.5 py-1.5 text-xs font-medium text-paper"
           >
             + 添加
           </Link>
         </div>
+
         <div className="flex items-center justify-between gap-3 border-b border-line/50 p-5">
-          <Link href={`/portfolio/${p.code}/dividends`} className="min-w-0">
-            <span>
-              分红记录
-              <span className="mt-1 block text-xs text-muted">
-                累计已获 {received == null ? "—" : displayMoney(String(received))}
-              </span>
+          <Link href={`/portfolio/${p.code}/dividends`} className="min-w-0 flex-1">
+            <span className="flex items-center gap-2.5 font-medium">
+              <span aria-hidden="true">💰</span>
+              <span>分红记录</span>
+            </span>
+            <span className="mt-1 block pl-7 text-xs text-muted">
+              累计已获 {received == null ? "—" : displayMoney(String(received))}
             </span>
           </Link>
           <Link
             href={`/portfolio/${p.code}/dividends/add`}
-            className="shrink-0 rounded-full bg-ink px-3 py-1 text-xs text-paper"
+            className="shrink-0 rounded-full bg-ink px-3.5 py-1.5 text-xs font-medium text-paper"
           >
             + 添加
           </Link>
         </div>
-        <div className="flex items-center justify-between gap-3 border-b border-line/50 p-5 text-muted">
-          <span>
-            历史分红回溯
-            <span className="mt-1 block text-xs">
-              按年回填历史分红记录，当前版本暂未开放
+
+        <Link
+          href={`/portfolio/${p.code}/dividends/backfill`}
+          className="flex items-center justify-between gap-3 border-b border-line/50 p-5 hover:bg-paper/50"
+        >
+          <div>
+            <span className="flex items-center gap-2.5 font-medium">
+              <span aria-hidden="true">🕰️</span>
+              <span>历史分红回溯</span>
             </span>
+            <span className="mt-1 block pl-7 text-xs text-muted">
+              根据交易记录回溯近五年未记录分红并一键补录
+            </span>
+          </div>
+          <span aria-hidden="true" className="text-muted">
+            ›
           </span>
-          <span className="text-xs">待开发</span>
-        </div>
+        </Link>
+
         <button
           type="button"
-          className="flex w-full items-center justify-between gap-3 border-b border-line/50 p-5 text-left disabled:opacity-50"
+          className="flex w-full items-center justify-between gap-3 border-b border-line/50 p-5 text-left hover:bg-paper/50 disabled:opacity-50"
           disabled={!canWrite}
           onClick={() => onEdit("rebase", p)}
         >
-          <span>
-            编辑持仓
-            <span className="mt-1 block text-xs text-muted">
-              修正数量与{basisLabels[p.preferences.basis]}
+          <div>
+            <span className="flex items-center gap-2.5 font-medium">
+              <span aria-hidden="true">⚙️</span>
+              <span>编辑持仓</span>
             </span>
+            <span className="mt-1 block pl-7 text-xs text-muted">
+              修改数量与{basisLabels[p.preferences.basis]}、切换分红口径或同步其他持仓
+            </span>
+          </div>
+          <span aria-hidden="true" className="text-muted">
+            ›
           </span>
-          <span aria-hidden="true">›</span>
         </button>
-        <a
+
+        <Link
           href={`/portfolio/${p.code}/dividends/archive`}
-          className="flex items-center justify-between gap-3 border-b border-line/50 p-5"
+          className="flex items-center justify-between gap-3 border-b border-line/50 p-5 hover:bg-paper/50"
         >
-          <span>
-            分红档案
-            <span className="mt-1 block text-xs text-muted">
-              连续分红、稳定性与历史记录
+          <div>
+            <span className="flex items-center gap-2.5 font-medium">
+              <span aria-hidden="true">📊</span>
+              <span>分红档案</span>
             </span>
+            <span className="mt-1 block pl-7 text-xs text-muted">
+              连续分红稳定性、历史派息时间轴与定投回测模拟器
+            </span>
+          </div>
+          <span aria-hidden="true" className="text-muted">
+            ›
           </span>
-          <span aria-hidden="true">↗</span>
-        </a>
+        </Link>
+
         <button
           type="button"
           onClick={() => onDelete(p)}
           disabled={!canWrite}
-          className="flex w-full items-center justify-between gap-3 p-5 text-left text-loss disabled:opacity-50"
+          className="flex w-full items-center justify-between gap-3 p-5 text-left text-loss hover:bg-loss/5 disabled:opacity-50"
         >
-          <span>
-            删除持仓
-            <span className="mt-1 block text-xs text-muted">
+          <div>
+            <span className="flex items-center gap-2.5 font-medium">
+              <span aria-hidden="true">🗑️</span>
+              <span>删除持仓</span>
+            </span>
+            <span className="mt-1 block pl-7 text-xs text-muted">
               删除该股票的交易、分红和应收记录，不可恢复
             </span>
-          </span>
+          </div>
           <span className="text-xs">删除</span>
         </button>
       </section>
+
       <section className={card}>
         <PortfolioPositionEvidence position={p} />
       </section>
+
       <p className="text-center text-xs leading-6 text-muted">
-        每5分钟自动刷新 · 编辑时暂停
-        <br />
-        交易明细已集中展示；分红记录与历史回溯后续补充。
+        记账起点：{p.known_since}
+        {p.estimated ? " · 含估算手续费" : ""} · 每5分钟自动刷新行情
       </p>
+
       {p.reference != null ? (
         <p className="text-xs text-muted">
           原始未知口径参考总额 {amount(p.reference)} 元，不作为盈亏依据。
         </p>
       ) : null}
+
+      <PortfolioCostBasisDialog
+        open={costHelpOpen}
+        onClose={() => setCostHelpOpen(false)}
+      />
+      <PortfolioMetricHelpDialog
+        topic={metricHelp}
+        onClose={() => setMetricHelp(null)}
+      />
     </div>
   );
 }

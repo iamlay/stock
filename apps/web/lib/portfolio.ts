@@ -1,6 +1,9 @@
 import { getToken } from "@/lib/auth";
+import type { FeeSettings } from "@/lib/portfolio-fees";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000";
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE_URL ??
+  (typeof window !== "undefined" ? "" : "http://127.0.0.1:8000");
 
 export type PortfolioPolicy = {
   policy: { version: string; title: string; sections: string[]; privacy_path: string; scope: string };
@@ -8,7 +11,7 @@ export type PortfolioPolicy = {
 };
 export type PortfolioAccount = {
   id: string; name: string; currency: "CNY"; is_archived: boolean; version: number;
-  created_at: string; updated_at: string;
+  created_at: string; updated_at: string; fee_settings?: FeeSettings;
 };
 export type PortfolioList = { items: PortfolioAccount[]; create_enabled: boolean; account_limit: number };
 

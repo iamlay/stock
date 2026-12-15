@@ -1,3 +1,5 @@
+import type { FeeSettings } from "./portfolio-fees";
+
 export type Basis = "weighted" | "net" | "dividend" | "unknown";
 export type Kind =
   | "snapshot"
@@ -35,6 +37,7 @@ export type StockChoice = {
   listed_on: string | null;
   currency: string;
   exchange: string;
+  instrument_type?: string;
 };
 export type Preferences = {
   basis: Basis;
@@ -78,11 +81,16 @@ export type Forecast = {
 export type Position = {
   code: string;
   name: string;
+  instrument_type?: string;
+  industry?: string;
   quantity: string;
   costs: Record<Exclude<Basis, "unknown">, Cost>;
   reference: string | null;
   preferences: Preferences;
   known_since: string;
+  holding_since?: string;
+  holding_days?: number;
+  dividends_received?: string | null;
   history_status: string;
   date_semantics: string;
   realized_pnl: string | null;
@@ -99,6 +107,9 @@ export type Position = {
   price_yield_reason?: string | null;
   price_yield_issues?: string[];
   cost_yield: string | null;
+  active_cost_yield?: string | null;
+  weighted_cost_yield?: string | null;
+  cost_yields?: Record<Exclude<Basis, "unknown">, string | null>;
   closed_cycles: {
     cycle_id: string;
     realized_pnl: string | null;
@@ -126,6 +137,7 @@ export type Entry = {
     input_mode?: "per_share" | "total";
     input_value?: string;
     fees_known?: boolean;
+    snapshot_fee?: string | null;
     preferences?: Preferences;
   } | null;
 };
@@ -136,6 +148,7 @@ export type Holdings = {
   entries: Entry[];
   known_market_value: string | null;
   missing_quotes: number;
+  fee_settings?: FeeSettings;
 };
 export type PositionInput = {
   expected_version: number;
@@ -178,7 +191,7 @@ export type Preview = {
 export const defaultPreferences = (): Preferences => ({
   basis: "weighted",
   group: "",
-  forecast: "skip",
+  forecast: "12",
   custom: null,
 });
 export const shanghaiToday = () =>

@@ -670,6 +670,7 @@ class PortfolioAccount(Base):
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="CNY")
     is_archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    fee_settings: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     privacy_acceptance_id: Mapped[str] = mapped_column(String(36), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

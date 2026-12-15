@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from etl.stocks import sync_stock_quote
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from app.db.models import (
     StockFinancial,
     StockMetric,
     StockProfile,
+    StockRealtimeQuote,
     User,
 )
 from app.security import (
@@ -28,6 +29,7 @@ from app.security import (
 from app.services.bollinger import Band, compute_bollinger
 from app.services.entitlements import require_member_or_apple_guest
 from app.services.membership import has_premium_access
+from app.services.quote_freshness import is_realtime_quote_fresh
 
 router = APIRouter(prefix="/stocks", tags=["stocks"])
 admin_router = APIRouter(prefix="/admin/stocks", tags=["admin-stocks"])
@@ -182,6 +184,59 @@ class StockDetail(StockOut):
     financials: list[FinancialOut] = []
 
 
+class StockDcaBacktestInput(BaseModel):
+    years: int = Field(default=10, ge=1, le=20)
+    annual_amount: float = Field(default=60000.0, ge=1200.0, le=10_000_000.0)
+    drip_ratio: float = Field(default=100.0, ge=0.0, le=100.0)
+
+
+class StockDcaSeriesPoint(BaseModel):
+    date: str
+    total_invested: float
+    market_value: float
+    total_value: float
+    cumulative_dividends: float
+    shares: int
+
+
+class StockDcaBacktestOut(BaseModel):
+    code: str
+    name: str
+    requested_years: int
+    actual_years: float
+    start_date: str
+    end_date: str
+    is_truncated: bool
+    coverage_note: str
+    annual_amount: float
+    monthly_amount: float
+    drip_ratio: float
+    ttm_dividend_per_share: float
+    projected_annual_dividend: float
+    projected_yield_on_cost_pct: float | None
+    extra_shares_from_drip: int
+    extra_value_from_drip: float
+    total_invested: float
+    months_invested: int
+    final_shares: int
+    dca_shares: int
+    drip_shares: int
+    final_price: float
+    average_cost_per_share: float | None
+    net_diluted_cost_per_share: float | None
+    final_market_value: float
+    uninvested_cash: float
+    total_dividends: float
+    reinvested_dividends: float
+    pocketed_dividends: float
+    dividend_events_hit: int
+    final_total_value: float
+    total_return_amount: float
+    total_return_pct: float
+    annualized_irr_pct: float | None
+    series: list[StockDcaSeriesPoint]
+
+
 class AdminStockOut(StockOut):
     status: str
 
@@ -201,11 +256,46 @@ def _iso(value: date | datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
+def _quotes_by_code(
+    session: Session, codes: list[str]
+) -> dict[str, StockRealtimeQuote]:
+    if not codes:
+        return {}
+    return {
+        row.code: row
+        for row in session.scalars(
+            select(StockRealtimeQuote).where(StockRealtimeQuote.code.in_(codes))
+        ).all()
+    }
+
+
 def _out(
     instrument: Instrument,
     profile: StockProfile,
     metric: StockMetric,
+    quote: StockRealtimeQuote | None = None,
 ) -> StockOut:
+    has_metric_price = metric.price is not None and metric.price > 0
+    use_quote = (
+        quote is not None
+        and quote.price is not None
+        and quote.price > 0
+        and is_realtime_quote_fresh(
+            quote.quote_time,
+            metric.updated_at if has_metric_price else None,
+        )
+    )
+    price = (
+        float(quote.price)
+        if use_quote
+        else (float(metric.price) if metric.price is not None else None)
+    )
+    change_pct = (
+        float(quote.change_pct)
+        if use_quote
+        else (float(metric.change_pct) if metric.change_pct is not None else None)
+    )
+    updated_at = _iso(quote.quote_time) if use_quote else _iso(metric.updated_at)
     return StockOut(
         code=instrument.code,
         name=instrument.name,
@@ -213,8 +303,8 @@ def _out(
         industry_path=profile.industry_path,
         market=profile.market,
         is_st=profile.is_st,
-        price=float(metric.price) if metric.price is not None else None,
-        change_pct=float(metric.change_pct) if metric.change_pct is not None else None,
+        price=price,
+        change_pct=change_pct,
         market_cap=float(metric.market_cap) if metric.market_cap is not None else None,
         pe_ttm=float(metric.pe_ttm) if metric.pe_ttm is not None else None,
         pb=float(metric.pb) if metric.pb is not None else None,
@@ -240,7 +330,7 @@ def _out(
         ),
         sustainability=metric.sustainability,
         last_ex_date=_iso(metric.last_ex_date),
-        updated_at=_iso(metric.updated_at),
+        updated_at=updated_at,
     )
 
 
@@ -333,8 +423,14 @@ def list_stocks(
         .limit(page_size)
     ).all()
 
+    quotes = _quotes_by_code(
+        session, [instrument.code for instrument, _, _ in rows]
+    )
     return StockList(
-        items=[_out(instrument, profile, metric) for instrument, profile, metric in rows],
+        items=[
+            _out(instrument, profile, metric, quotes.get(instrument.code))
+            for instrument, profile, metric in rows
+        ],
         total=total,
         page=page,
         page_size=page_size,
@@ -361,7 +457,13 @@ def search_stocks(
         .order_by(StockMetric.market_cap.desc())
         .limit(limit)
     ).all()
-    return [_out(instrument, profile, metric) for instrument, profile, metric in rows]
+    quotes = _quotes_by_code(
+        session, [instrument.code for instrument, _, _ in rows]
+    )
+    return [
+        _out(instrument, profile, metric, quotes.get(instrument.code))
+        for instrument, profile, metric in rows
+    ]
 
 
 @router.get(
@@ -410,23 +512,32 @@ def list_stock_grid(
         .limit(page_size)
     ).all()
 
+    quotes = _quotes_by_code(
+        session, [instrument.code for instrument, _, _ in rows]
+    )
     items: list[StockGridOut] = []
     for instrument, profile, metric in rows:
-        price = float(metric.price) if metric.price is not None else 0
+        metric_price = float(metric.price) if metric.price is not None else 0
         ttm = float(metric.dividend_yield_ttm or 0)
-        if price <= 0 or ttm <= 0:
+        if metric_price <= 0 or ttm <= 0:
             continue
-        annual_cash = price * ttm / 100
+        base_out = _out(instrument, profile, metric, quotes.get(instrument.code))
+        current_price = (
+            base_out.price
+            if base_out.price is not None and base_out.price > 0
+            else metric_price
+        )
+        annual_cash = metric_price * ttm / 100
         items.append(
             StockGridOut(
-                **_out(instrument, profile, metric).model_dump(),
+                **base_out.model_dump(),
                 annual_cash=round(annual_cash, 4),
                 grid_targets=[
                     GridTargetOut(
                         target_yield=target,
                         target_price=round(annual_cash / (target / 100), 2),
                         distance_pct=round(
-                            (annual_cash / (target / 100) / price - 1) * 100, 2
+                            (annual_cash / (target / 100) / current_price - 1) * 100, 2
                         ),
                     )
                     for target in (4, 4.5, 5, 5.5, 6)
@@ -505,6 +616,7 @@ def list_stock_bollinger(
     for code, trade_date, close in bar_rows:
         bars_by_code.setdefault(code, []).append((trade_date, float(close)))
 
+    quotes = _quotes_by_code(session, page_codes)
     items: list[StockBollingerOut] = []
     for instrument, profile, metric in page_rows:
         bars = bars_by_code.get(instrument.code, [])
@@ -513,7 +625,9 @@ def list_stock_bollinger(
         result = compute_bollinger(bars)
         items.append(
             StockBollingerOut(
-                **_out(instrument, profile, metric).model_dump(),
+                **_out(
+                    instrument, profile, metric, quotes.get(instrument.code)
+                ).model_dump(),
                 daily=_band_out(result["daily"]),
                 weekly=_band_out(result["weekly"]),
                 monthly=_band_out(result["monthly"]),
@@ -568,6 +682,7 @@ def list_stock_financials(
     for item in financial_rows:
         by_code.setdefault(item.code, []).append(item)
 
+    quotes = _quotes_by_code(session, codes)
     items: list[StockFinancialOut] = []
     for instrument, profile, metric in rows:
         reports = by_code.get(instrument.code, [])
@@ -577,7 +692,9 @@ def list_stock_financials(
         annuals = [report for report in reports if report.period == "FY"][:3]
         items.append(
             StockFinancialOut(
-                **_out(instrument, profile, metric).model_dump(),
+                **_out(
+                    instrument, profile, metric, quotes.get(instrument.code)
+                ).model_dump(),
                 annuals=[
                     AnnualFinancialOut(
                         year=report.report_date.year,
@@ -673,6 +790,7 @@ def get_stock(
     if row is None:
         raise HTTPException(status_code=404, detail="stock not found")
     instrument, profile, metric = row
+    quote = session.get(StockRealtimeQuote, code)
     dividends = session.scalars(
         select(StockDividend)
         .where(StockDividend.code == code)
@@ -697,7 +815,7 @@ def get_stock(
         .limit(600)
     ).all()
     return StockDetail(
-        **_out(instrument, profile, metric).model_dump(),
+        **_out(instrument, profile, metric, quote).model_dump(),
         dividends=[
             DividendOut(
                 ex_date=(
@@ -771,6 +889,28 @@ def get_stock(
     )
 
 
+@router.post(
+    "/{code}/dca-backtest",
+    response_model=StockDcaBacktestOut,
+    summary="个股历史定投 + 分红再投(DRIP)回测模拟器",
+)
+def stock_dca_backtest(
+    code: str,
+    body: StockDcaBacktestInput,
+    session: Annotated[Session, Depends(get_session)],
+) -> StockDcaBacktestOut:
+    from app.services.stock_dca_backtest import run_stock_dca_backtest
+
+    result = run_stock_dca_backtest(
+        session,
+        code,
+        years=body.years,
+        annual_amount=body.annual_amount,
+        drip_ratio=body.drip_ratio,
+    )
+    return StockDcaBacktestOut(**result)
+
+
 @admin_router.get("", response_model=AdminStockList, summary="后台个股列表")
 def admin_list_stocks(
     session: Annotated[Session, Depends(get_session)],
@@ -801,10 +941,15 @@ def admin_list_stocks(
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
+    quotes = _quotes_by_code(
+        session, [instrument.code for instrument, _, _ in rows]
+    )
     return AdminStockList(
         items=[
             AdminStockOut(
-                **_out(instrument, profile, metric).model_dump(),
+                **_out(
+                    instrument, profile, metric, quotes.get(instrument.code)
+                ).model_dump(),
                 status=profile.status,
             )
             for instrument, profile, metric in rows
@@ -857,7 +1002,9 @@ def update_stock_status(
     _audit(session, request, admin, "stock_status", code, {"status": body.status})
     session.commit()
     return AdminStockOut(
-        **_out(instrument, profile, metric).model_dump(),
+        **_out(
+            instrument, profile, metric, session.get(StockRealtimeQuote, code)
+        ).model_dump(),
         status=profile.status,
     )
 
@@ -882,6 +1029,8 @@ def sync_stock(
     _audit(session, request, admin, "stock_sync", code, {})
     session.commit()
     return AdminStockOut(
-        **_out(instrument, profile, metric).model_dump(),
+        **_out(
+            instrument, profile, metric, session.get(StockRealtimeQuote, code)
+        ).model_dump(),
         status=profile.status,
     )

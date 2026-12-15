@@ -136,7 +136,8 @@ def reference(session, code, preferences, quantity, *, as_of):
 
 
 def _reference(session, code, preferences, quantity, *, as_of):
-    window = preferences.get("forecast", "skip")
+    raw_window = preferences.get("forecast", "12")
+    window = "12" if raw_window in {None, "", "skip"} else raw_window
     years = int(window) // 12 if window in {"12", "36", "60"} else 1
     start = year_before(as_of, years)
     candidates = _records(session, code)
