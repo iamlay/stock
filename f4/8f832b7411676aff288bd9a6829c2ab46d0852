@@ -1,0 +1,38 @@
+.github/workflows/etl.yml
+  h_523b24c2ba7179 5-7,35,54,59,63
+.github/workflows/stock-bars.yml
+  h_523b24c2ba7179 13-14
+apps/api/tests/test_pipeline.py
+  h_523b24c2ba7179 4,6,66-159
+apps/api/tests/test_stock_etl.py
+  h_523b24c2ba7179 1-3,5,22-28,249-581
+apps/api/tests/test_stock_sources.py
+  h_523b24c2ba7179 152-157,163-174,183,187-195
+docs/DEPLOYMENT.md
+  h_523b24c2ba7179 197,199,205,212-213,217,220-225,232,240,242,359,363
+etl/Dockerfile
+  h_523b24c2ba7179 17
+etl/cli.py
+  h_523b24c2ba7179 16,450,455-456,458-459,493-550,629-633,723-741
+etl/pipeline.py
+  h_523b24c2ba7179 37,51,195-197,308,318-319,427-429,591-604,606,612,616,630,647-651,681,704,707,709-711,714-718,720-721
+etl/sources/eastmoney.py
+  h_523b24c2ba7179 13-16
+etl/sources/sina_stock.py
+  h_523b24c2ba7179 4,8-10,13-16,32-37,47-63,88-93,129-211
+etl/sources/tencent.py
+  h_523b24c2ba7179 4,12-16,53-55,59,66-90
+etl/stocks.py
+  h_523b24c2ba7179 5-6,16-17,38-46,79,124,815-830,1034-1213,1220-1222,1224,1237-1240,1256-1271,1278
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f48f832b7411676aff288bd9a6829c2ab46d0852",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
