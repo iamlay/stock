@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 
 import { AuthNavActions } from "@/components/auth-nav";
 import { ContextLink } from "@/components/context-link";
+import { AppleLogoIcon } from "@/components/ios-app-actions";
+import { IOS_APP_META, IOS_APP_STORE_URL } from "@/lib/ios-app";
 import {
   PRIMARY_NAV,
   isPrimaryNavActive,
@@ -159,8 +161,25 @@ export function SiteHeader() {
           <ContextLink href="/pricing" className="hover:text-ink">
             会员
           </ContextLink>
+          <Link
+            href="/app"
+            className="inline-flex items-center gap-1.5 font-medium text-jade-deep transition-colors hover:text-ink"
+          >
+            <AppleLogoIcon className="h-3.5 w-3.5" />
+            <span>iOS App</span>
+            <span className="rounded-sm bg-amber-soft px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber">
+              新
+            </span>
+          </Link>
         </nav>
-        <div className="flex items-center gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <Link
+            href="/app"
+            className="focus-ring inline-flex items-center gap-1 rounded-sm border border-jade/35 bg-jade-soft/75 px-2.5 py-2 text-xs font-medium text-jade-deep transition-colors hover:border-jade md:hidden"
+          >
+            <AppleLogoIcon className="h-3.5 w-3.5" />
+            <span>iOS App</span>
+          </Link>
           <AuthNavActions variant="site" />
           <Link
             href="/dashboard"
@@ -200,6 +219,24 @@ export function SiteFooter() {
               <Link href="/strategies" className="block text-muted hover:text-ink">
                 策略回测
               </Link>
+            </div>
+            <div className="space-y-2">
+              <p className="font-medium text-ink">客户端</p>
+              <Link href="/app" className="block text-jade-deep hover:underline">
+                守息 iOS 端下载指引
+              </Link>
+              <a
+                href={IOS_APP_STORE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-muted hover:text-ink"
+              >
+                <AppleLogoIcon className="h-3.5 w-3.5" />
+                <span>App Store 直达 ↗</span>
+              </a>
+              <p className="max-w-[180px] text-[11px] leading-4 text-amber">
+                {IOS_APP_META.regionBadge}
+              </p>
             </div>
             <div className="space-y-2">
               <p className="font-medium text-ink">关于</p>

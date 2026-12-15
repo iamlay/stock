@@ -3,6 +3,8 @@ import Link from "next/link";
 import { EquityCurve } from "@/components/equity-curve";
 import { EtfTable } from "@/components/etf-table";
 import { SiteFooter, SiteHeader } from "@/components/chrome";
+import { AppleLogoIcon } from "@/components/ios-app-actions";
+import { IosAppShowcase } from "@/components/ios-app-showcase";
 import { MembershipPlans } from "@/components/membership-plans";
 import { loadMembershipPlans } from "@/lib/server-plans";
 import { TickerStrip } from "@/components/ticker-strip";
@@ -94,10 +96,20 @@ export default async function HomePage() {
           <div className="grid-paper pointer-events-none absolute inset-0 opacity-70" />
           <div className="relative mx-auto grid max-w-6xl gap-12 px-6 pb-16 pt-16 lg:grid-cols-[1.15fr_0.85fr] lg:items-center lg:pb-20 lg:pt-20">
             <div>
-              <p className="inline-flex items-center gap-2 rounded-sm border border-line bg-surface px-2.5 py-1 text-xs text-muted">
-                <span className="h-1.5 w-1.5 rounded-full bg-jade" />
-                {live ? `真实数据 · ${heroDate ?? "日线"}` : "产品演示 · 非实时行情"}
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="inline-flex items-center gap-2 rounded-sm border border-line bg-surface px-2.5 py-1 text-xs text-muted">
+                  <span className="h-1.5 w-1.5 rounded-full bg-jade" />
+                  {live ? `真实数据 · ${heroDate ?? "日线"}` : "产品演示 · 非实时行情"}
+                </p>
+                <a
+                  href="#ios-app"
+                  className="focus-ring inline-flex items-center gap-1.5 rounded-sm border border-amber/35 bg-amber-soft/85 px-2.5 py-1 text-xs font-medium text-amber transition-colors hover:border-amber"
+                >
+                  <AppleLogoIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span>守息 iOS 已上架 · 非大陆区 App Store</span>
+                  <span aria-hidden="true">↓</span>
+                </a>
+              </div>
               <h1 className="mt-6 font-serif text-[36px] leading-[1.15] tracking-tight text-ink sm:text-[52px] lg:text-[56px]">
                 先把回撤想清楚，
                 <br />
@@ -297,6 +309,8 @@ export default async function HomePage() {
             </div>
           </div>
         </section>
+
+        <IosAppShowcase />
 
         <section className="border-b border-line">
           <div className="mx-auto grid max-w-6xl gap-10 px-6 py-16 md:grid-cols-2">
