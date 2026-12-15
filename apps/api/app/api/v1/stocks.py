@@ -690,8 +690,8 @@ def get_stock(
         or has_valid_apple_guest_entitlement(request)
         else []
     )
-    bars = session.scalars(
-        select(MarketDaily)
+    bars = session.execute(
+        select(MarketDaily.trade_date, MarketDaily.close)
         .where(MarketDaily.code == code)
         .order_by(MarketDaily.trade_date.desc())
         .limit(600)
@@ -712,8 +712,8 @@ def get_stock(
             for item in dividends
         ],
         bars=[
-            StockBar(date=item.trade_date.isoformat(), close=float(item.close))
-            for item in reversed(bars)
+            StockBar(date=trade_date.isoformat(), close=float(close))
+            for trade_date, close in reversed(bars)
         ],
         financials=[
             FinancialOut(

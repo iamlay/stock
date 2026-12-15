@@ -17,10 +17,15 @@ from app.security import (
     get_optional_user,
     has_valid_apple_guest_entitlement,
 )
-from app.services.backtest import run_for_code
+from app.services.backtest import load_bars, run_for_bars, run_for_code
 from app.services.membership import client_key_for, has_premium_access, quota_for
+from app.services.ttl_cache import TTLCache, should_cache_session
 
 router = APIRouter(prefix="/backtests", tags=["backtests"])
+_STRATEGY_SUMMARY_CACHE: TTLCache[str, StrategySummaryResponse] = TTLCache(
+    ttl_seconds=600,
+    max_entries=32,
+)
 
 
 class BacktestRequest(BaseModel):
@@ -162,10 +167,9 @@ def strategies() -> list[dict[str, Any]]:
     return list_strategies()
 
 
-@router.get("/summary", response_model=StrategySummaryResponse, summary="策略真实回测概览")
-def strategy_summary(
-    session: Annotated[Session, Depends(get_session)],
-    code: str = "510300",
+def _compute_strategy_summary(
+    session: Session,
+    code: str,
 ) -> StrategySummaryResponse:
     instrument = session.scalar(
         select(Instrument).where(Instrument.code == code, Instrument.type == "etf")
@@ -173,11 +177,12 @@ def strategy_summary(
     if instrument is None:
         raise HTTPException(status_code=404, detail=f"unknown ETF {code}")
 
+    bars = load_bars(session, code)
     items: list[StrategySummaryItem] = []
     start = end = None
     for spec in list_strategies():
         try:
-            result = run_for_code(session, code, spec["slug"])
+            result = run_for_bars(bars, code, spec["slug"])
         except ValueError:
             continue
         if not result.equity:
@@ -213,6 +218,18 @@ def strategy_summary(
         start=start or "",
         end=end or "",
         items=items,
+    )
+
+
+@router.get("/summary", response_model=StrategySummaryResponse, summary="策略真实回测概览")
+def strategy_summary(
+    session: Annotated[Session, Depends(get_session)],
+    code: str = "510300",
+) -> StrategySummaryResponse:
+    return _STRATEGY_SUMMARY_CACHE.get_or_load(
+        code,
+        lambda: _compute_strategy_summary(session, code),
+        enabled=should_cache_session(session),
     )
 
 

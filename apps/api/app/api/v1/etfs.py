@@ -19,8 +19,13 @@ from app.db.models import (
     RealtimeQuote,
 )
 from app.services.indicators import compute_indicators, load_recent_closes
+from app.services.ttl_cache import TTLCache, should_cache_session
 
 router = APIRouter(prefix="/etfs", tags=["etfs"])
+_ETF_SUMMARIES_CACHE: TTLCache[str, list[EtfSummary]] = TTLCache(
+    ttl_seconds=300,
+    max_entries=4,
+)
 
 
 class EtfSummary(BaseModel):
@@ -84,19 +89,23 @@ class CompareResponse(BaseModel):
     items: list[CompareItem]
 
 
-def _latest_shares(session: Session) -> dict[str, EtfShareDaily]:
-    ranked = (
-        select(
-            EtfShareDaily,
-            func.row_number()
-            .over(
-                partition_by=EtfShareDaily.code,
-                order_by=EtfShareDaily.trade_date.desc(),
-            )
-            .label("rn"),
+def _latest_shares(
+    session: Session, codes: list[str] | None = None
+) -> dict[str, EtfShareDaily]:
+    if codes is not None and not codes:
+        return {}
+    ranked_stmt = select(
+        EtfShareDaily,
+        func.row_number()
+        .over(
+            partition_by=EtfShareDaily.code,
+            order_by=EtfShareDaily.trade_date.desc(),
         )
-        .subquery()
+        .label("rn"),
     )
+    if codes is not None:
+        ranked_stmt = ranked_stmt.where(EtfShareDaily.code.in_(codes))
+    ranked = ranked_stmt.subquery()
     rows = session.execute(select(ranked).where(ranked.c.rn == 1)).all()
     return {row.code: row for row in rows}
 
@@ -140,21 +149,19 @@ def _latest_quotes(session: Session, codes: list[str]) -> dict[str, RealtimeQuot
     return {row.code: row for row in rows}
 
 
-def _summaries(session: Session, category: str | None = None) -> list[EtfSummary]:
+def _load_all_summaries(session: Session) -> list[EtfSummary]:
     stmt = (
         select(Instrument, EtfProfile)
         .join(EtfProfile, EtfProfile.code == Instrument.code, isouter=True)
         .where(Instrument.is_active.is_(True), Instrument.type == "etf")
         .order_by(Instrument.code)
     )
-    if category:
-        stmt = stmt.where(EtfProfile.category == category)
 
     records = session.execute(stmt).all()
     codes = [instrument.code for instrument, _ in records]
     closes = load_recent_closes(session, codes, limit=260)
     quotes = _latest_quotes(session, codes)
-    shares = _latest_shares(session)
+    shares = _latest_shares(session, codes)
     index_codes = sorted(
         {profile.valuation_index for _, profile in records if profile and profile.valuation_index}
     )
@@ -202,6 +209,17 @@ def _summaries(session: Session, category: str | None = None) -> list[EtfSummary
             )
         )
     return summaries
+
+
+def _summaries(session: Session, category: str | None = None) -> list[EtfSummary]:
+    all_summaries = _ETF_SUMMARIES_CACHE.get_or_load(
+        "all",
+        lambda: _load_all_summaries(session),
+        enabled=should_cache_session(session),
+    )
+    if category:
+        return [item for item in all_summaries if item.category == category]
+    return all_summaries
 
 
 @router.get("", response_model=list[EtfSummary], summary="ETF 列表与指标")
@@ -302,7 +320,7 @@ def get_etf(
     if indicator is None:
         raise HTTPException(status_code=404, detail=f"no price data for {code}")
 
-    share = _latest_shares(session).get(code)
+    share = _latest_shares(session, [code]).get(code)
     quote = _latest_quotes(session, [code]).get(code)
     valuation = (
         _latest_valuations(session, [profile.valuation_index]).get(profile.valuation_index)

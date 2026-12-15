@@ -11,8 +11,13 @@ from app.api.v1.etfs import EtfSummary, _summaries
 from app.db import get_session
 from app.db.models import Instrument, StockMetric, StockProfile
 from app.services.market_pulse import MarketPulse, get_market_pulse
+from app.services.ttl_cache import TTLCache, should_cache_session
 
 router = APIRouter(prefix="/market", tags=["market"])
+_INDUSTRIES_CACHE: TTLCache[tuple[bool, str], IndustryList] = TTLCache(
+    ttl_seconds=300,
+    max_entries=8,
+)
 
 
 class Mover(BaseModel):
@@ -103,11 +108,10 @@ class IndustryList(BaseModel):
     note: str
 
 
-@router.get("/industries", response_model=IndustryList, summary="申万一级行业涨跌")
-def market_industries(
-    session: Annotated[Session, Depends(get_session)],
-    include_st: bool = False,
-    weight: Literal["equal", "cap"] = "equal",
+def _load_market_industries(
+    session: Session,
+    include_st: bool,
+    weight: Literal["equal", "cap"],
 ) -> IndustryList:
     conditions = [
         Instrument.type == "stock",
@@ -160,4 +164,17 @@ def market_industries(
             if weight == "equal"
             else "申万一级行业，市值加权涨跌"
         ),
+    )
+
+
+@router.get("/industries", response_model=IndustryList, summary="申万一级行业涨跌")
+def market_industries(
+    session: Annotated[Session, Depends(get_session)],
+    include_st: bool = False,
+    weight: Literal["equal", "cap"] = "equal",
+) -> IndustryList:
+    return _INDUSTRIES_CACHE.get_or_load(
+        (include_st, weight),
+        lambda: _load_market_industries(session, include_st, weight),
+        enabled=should_cache_session(session),
     )
