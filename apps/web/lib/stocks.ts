@@ -158,10 +158,12 @@ function queryString(params: StockQuery): string {
   return search.toString();
 }
 
+const MARKET_REVALIDATE_SECONDS = 1800;
+
 export async function fetchStocks(params: StockQuery = {}): Promise<StockList | null> {
   try {
     const response = await fetch(`${API_BASE}/api/v1/stocks?${queryString(params)}`, {
-      cache: "no-store",
+      next: { revalidate: MARKET_REVALIDATE_SECONDS },
       signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) return null;
@@ -177,12 +179,57 @@ export async function fetchStock(
 ): Promise<StockDetail | null> {
   try {
     const response = await fetch(`${API_BASE}/api/v1/stocks/${code}`, {
-      cache: "no-store",
+      ...(token
+        ? { cache: "no-store" as const, headers: { Authorization: `Bearer ${token}` } }
+        : { next: { revalidate: MARKET_REVALIDATE_SECONDS } }),
       signal: AbortSignal.timeout(8000),
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     });
     if (!response.ok) return null;
     return (await response.json()) as StockDetail;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchClientStockDetail(
+  code: string,
+  token: string,
+  signal?: AbortSignal,
+): Promise<StockDetail | null> {
+  try {
+    const response = await fetch(
+      `${PUBLIC_API_BASE}/api/v1/stocks/${encodeURIComponent(code)}`,
+      {
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${token}` },
+        signal: signal ?? AbortSignal.timeout(8000),
+      },
+    );
+    if (!response.ok) return null;
+    return (await response.json()) as StockDetail;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchClientStockGrid(
+  code: string,
+  token: string,
+  signal?: AbortSignal,
+): Promise<StockGrid | null> {
+  try {
+    const search = new URLSearchParams({ q: code, page_size: "1" });
+    const response = await fetch(
+      `${PUBLIC_API_BASE}/api/v1/stocks/grid?${search.toString()}`,
+      {
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${token}` },
+        signal: signal ?? AbortSignal.timeout(15000),
+      },
+    );
+    if (!response.ok) return null;
+    const data = (await response.json()) as StockGridList;
+    return data.items.find((item) => item.code === code) ?? null;
   } catch {
     return null;
   }

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "https://stock.iamlay.com/stocks/industry" },
 };
 
-export const dynamic = "force-dynamic";
+export const revalidate = 1800;
 
 export default async function StockIndustryIndexPage() {
   const industries = (await fetchIndustries()) ?? [];

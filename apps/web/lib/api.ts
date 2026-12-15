@@ -172,10 +172,15 @@ export type StrategySummaryResponse = {
   items: StrategySummaryItem[];
 };
 
-async function fetchJson<T>(path: string): Promise<T | null> {
+const MARKET_REVALIDATE_SECONDS = 1800;
+
+async function fetchJson<T>(
+  path: string,
+  revalidateSeconds = MARKET_REVALIDATE_SECONDS,
+): Promise<T | null> {
   try {
     const response = await fetch(`${API_BASE}${path}`, {
-      next: { revalidate: 60 },
+      next: { revalidate: revalidateSeconds },
       signal: AbortSignal.timeout(4000),
     });
     if (!response.ok) return null;
@@ -225,7 +230,7 @@ export async function fetchStrategySummaries(
     const response = await fetch(
       `${API_BASE}/api/v1/backtests/summary?code=${code}`,
       {
-        next: { revalidate: 300 },
+        next: { revalidate: MARKET_REVALIDATE_SECONDS },
         signal: AbortSignal.timeout(15000),
       },
     );
@@ -240,8 +245,13 @@ export async function fetchOverview(): Promise<ApiOverview | null> {
   return fetchJson<ApiOverview>("/api/v1/market/overview");
 }
 
-export async function fetchIndustries(): Promise<ApiIndustry[] | null> {
-  const data = await fetchJson<ApiIndustryList>("/api/v1/market/industries");
+export async function fetchIndustries(
+  revalidateSeconds = MARKET_REVALIDATE_SECONDS,
+): Promise<ApiIndustry[] | null> {
+  const data = await fetchJson<ApiIndustryList>(
+    "/api/v1/market/industries",
+    revalidateSeconds,
+  );
   return data?.items ?? null;
 }
 

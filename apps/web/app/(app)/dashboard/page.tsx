@@ -8,7 +8,7 @@ import { etfs, strategies } from "@/lib/mock";
 import { fmtPct } from "@/lib/format";
 
 export const metadata: Metadata = { title: "今日市场" };
-export const revalidate = 60;
+export const revalidate = 1800;
 
 const fallbackStats = [
   { label: "沪深 300", value: "4,018.55", hint: "较上一交易日" },

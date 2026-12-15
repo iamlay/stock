@@ -3,18 +3,41 @@
 import { useEffect, useState } from "react";
 import { formatYuan, parseMembershipPlans, type MembershipPlan } from "@/lib/plans";
 
+let cachedPlans: MembershipPlan[] | null = null;
+let inFlightPlans: Promise<MembershipPlan[] | null> | null = null;
+
+function fetchSharedPlans(): Promise<MembershipPlan[] | null> {
+  if (cachedPlans) return Promise.resolve(cachedPlans);
+  if (!inFlightPlans) {
+    inFlightPlans = fetch("/api/plans")
+      .then(async (response) => (response.ok ? parseMembershipPlans(await response.json()) : null))
+      .then((value) => {
+        if (value) cachedPlans = value;
+        return value;
+      })
+      .catch(() => null)
+      .finally(() => {
+        inFlightPlans = null;
+      });
+  }
+  return inFlightPlans;
+}
+
 /** Use the same server catalogue as pricing; never keep a local price/benefit fallback. */
 export function MembershipSummary({ compact = false }: { compact?: boolean }) {
-  const [plans, setPlans] = useState<MembershipPlan[] | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [plans, setPlans] = useState<MembershipPlan[] | null>(cachedPlans);
+  const [loading, setLoading] = useState(cachedPlans === null);
   useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/plans", { cache: "no-store", signal: controller.signal })
-      .then(async (response) => response.ok ? parseMembershipPlans(await response.json()) : null)
-      .then((value) => { if (!controller.signal.aborted) setPlans(value); })
-      .catch(() => undefined)
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+    if (cachedPlans) {
+      setPlans(cachedPlans);
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    fetchSharedPlans()
+      .then((value) => { if (!cancelled) setPlans(value); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, []);
   const members = plans?.filter((plan) => plan.purchasable) ?? [];
   const primary = members[0];

@@ -11,7 +11,7 @@ import { TickerStrip } from "@/components/ticker-strip";
 import { fetchEtf, fetchEtfs, fetchStrategySummaries, toEtf } from "@/lib/api";
 import { etfs, strategies } from "@/lib/mock";
 
-export const revalidate = 60;
+export const revalidate = 1800;
 
 const features = [
   {

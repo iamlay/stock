@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "https://stock.iamlay.com/etf/category" },
 };
 
-export const dynamic = "force-dynamic";
+export const revalidate = 1800;
 
 export default async function EtfCategoryIndexPage() {
   const apiEtfs = await fetchEtfs();

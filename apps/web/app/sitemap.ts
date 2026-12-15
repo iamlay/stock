@@ -3,7 +3,10 @@ import type { MetadataRoute } from "next";
 import { fetchIndustries } from "@/lib/api";
 import { categories } from "@/lib/mock";
 
+export const revalidate = 86400;
+
 const SITE_URL = "https://stock.iamlay.com";
+const SITEMAP_REVALIDATE_SECONDS = 86400;
 const API_BASE =
   process.env.API_BASE_URL ??
   process.env.NEXT_PUBLIC_API_BASE_URL ??
@@ -18,7 +21,7 @@ async function fetchStockCodes(): Promise<StockPage[]> {
   const items: StockPage[] = [];
   try {
     const first = await fetch(`${API_BASE}/api/v1/stocks?page=1&page_size=100`, {
-      next: { revalidate: 3600 },
+      next: { revalidate: SITEMAP_REVALIDATE_SECONDS },
       signal: AbortSignal.timeout(10000),
     });
     if (!first.ok) return items;
@@ -28,17 +31,39 @@ async function fetchStockCodes(): Promise<StockPage[]> {
     };
     items.push(...firstBody.items);
     const pages = Math.min(60, Math.ceil(firstBody.total / 100));
-    for (let page = 2; page <= pages; page += 1) {
-      const response = await fetch(
-        `${API_BASE}/api/v1/stocks?page=${page}&page_size=100`,
-        {
-          next: { revalidate: 3600 },
-          signal: AbortSignal.timeout(10000),
-        },
+    const concurrency = 6;
+    for (let start = 2; start <= pages; start += concurrency) {
+      const batch = Array.from(
+        { length: Math.min(concurrency, pages - start + 1) },
+        (_, idx) => start + idx,
       );
-      if (!response.ok) break;
-      const body = (await response.json()) as { items: StockPage[] };
-      items.push(...body.items);
+      const responses = await Promise.all(
+        batch.map(async (page) => {
+          try {
+            const response = await fetch(
+              `${API_BASE}/api/v1/stocks?page=${page}&page_size=100`,
+              {
+                next: { revalidate: SITEMAP_REVALIDATE_SECONDS },
+                signal: AbortSignal.timeout(10000),
+              },
+            );
+            if (!response.ok) return null;
+            const body = (await response.json()) as { items: StockPage[] };
+            return body.items;
+          } catch {
+            return null;
+          }
+        }),
+      );
+      let stopped = false;
+      for (const pageItems of responses) {
+        if (!pageItems) {
+          stopped = true;
+          break;
+        }
+        items.push(...pageItems);
+      }
+      if (stopped) break;
     }
   } catch {
     return items;
@@ -49,7 +74,7 @@ async function fetchStockCodes(): Promise<StockPage[]> {
 async function fetchEtfCodes(): Promise<string[]> {
   try {
     const response = await fetch(`${API_BASE}/api/v1/etfs`, {
-      next: { revalidate: 3600 },
+      next: { revalidate: SITEMAP_REVALIDATE_SECONDS },
       signal: AbortSignal.timeout(10000),
     });
     if (!response.ok) return [];
@@ -63,7 +88,7 @@ async function fetchEtfCodes(): Promise<string[]> {
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const stocks = await fetchStockCodes();
   const etfs = await fetchEtfCodes();
-  const industries = (await fetchIndustries()) ?? [];
+  const industries = (await fetchIndustries(SITEMAP_REVALIDATE_SECONDS)) ?? [];
   const now = new Date();
 
   return [

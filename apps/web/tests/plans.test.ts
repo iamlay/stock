@@ -8,7 +8,7 @@ import {
   planPrice,
   type MembershipPlan,
 } from "../lib/plans";
-import { loadMembershipPlans } from "../lib/server-plans";
+import { loadMembershipPlans, PLANS_REVALIDATE_SECONDS } from "../lib/server-plans";
 
 const offer: MembershipPlan = {
   id: "member-example", name: "示例会员", price_cny: 17.25, duration_days: 45,
@@ -44,9 +44,9 @@ test("does not accept partial, outdated or invalid catalogue data", () => {
   }
 });
 
-test("loads the upstream catalogue without caching and fails closed on errors", async (t) => {
-  const mock = t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
-    assert.equal(options.cache, "no-store");
+test("loads the upstream catalogue with hourly revalidation and fails closed on errors", async (t) => {
+  const mock = t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit & { next?: { revalidate?: number } }) => {
+    assert.equal(options.next?.revalidate, PLANS_REVALIDATE_SECONDS);
     return Response.json([offer]);
   });
   assert.deepEqual(await loadMembershipPlans(), [offer]);

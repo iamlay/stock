@@ -7,7 +7,7 @@ import { fetchEtfs, toEtf } from "@/lib/api";
 import { categories, etfs, type EtfCategory } from "@/lib/mock";
 
 export const metadata: Metadata = { title: "ETF 数据" };
-export const revalidate = 60;
+export const revalidate = 1800;
 
 export default async function EtfListPage({
   searchParams,

@@ -8,7 +8,7 @@ import { fmtPct, trendClass } from "@/lib/format";
 import { etfs } from "@/lib/mock";
 
 export const metadata: Metadata = { title: "ETF 对比" };
-export const revalidate = 60;
+export const revalidate = 1800;
 
 export default async function ComparePage({
   searchParams,

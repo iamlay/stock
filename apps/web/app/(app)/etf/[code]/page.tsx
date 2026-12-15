@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 
 import { EquityCurve } from "@/components/equity-curve";
 import { WatchlistButton } from "@/components/watchlist-button";
@@ -10,13 +11,20 @@ import { fmtNumber, fmtPct, trendClass } from "@/lib/format";
 
 type PageProps = { params: Promise<{ code: string }> };
 
-export const revalidate = 60;
+export const revalidate = 1800;
+export const dynamicParams = true;
+
+export function generateStaticParams(): { code: string }[] {
+  return [];
+}
+
+const getCachedEtf = cache((code: string) => fetchEtf(code));
 
 const SITE_URL = "https://stock.iamlay.com";
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { code } = await params;
-  const api = await fetchEtf(code);
+  const api = await getCachedEtf(code);
   const fallback = getEtf(code);
   const name = api?.name ?? fallback?.name;
   if (!name) {
@@ -61,7 +69,7 @@ function demoCurve(seed: number): number[] {
 
 export default async function EtfDetailPage({ params }: PageProps) {
   const { code } = await params;
-  const api = await fetchEtf(code);
+  const api = await getCachedEtf(code);
   const fallback = getEtf(code);
   if (!api && !fallback) notFound();
 
