@@ -87,7 +87,9 @@ export function PortfolioPositionForm({
           }
         : null,
   );
-  const [quantity, setQuantity] = useState(correction?.quantity ?? "");
+  const [quantity, setQuantity] = useState(
+    correction ? amount(correction.quantity) : "",
+  );
   const [date, setDate] = useState(correction?.event_date ?? shanghaiToday());
   const [basis, setBasis] = useState<Basis | "">(
     correction?.details?.basis ?? (correction ? "weighted" : ""),
@@ -99,12 +101,13 @@ export function PortfolioPositionForm({
         : "per_share"),
   );
   const [cost, setCost] = useState(
-    correction?.details?.input_value ??
-      (correction
+    correction?.details?.input_value != null
+      ? correction.details.input_value
+      : correction
         ? ["opening", "adjustment"].includes(correction.kind)
-          ? correction.total_cost
-          : correction.price
-        : ""),
+          ? amount(correction.total_cost)
+          : amount(correction.price)
+        : "",
   );
   const [fees, setFees] = useState(
     correction
@@ -116,7 +119,7 @@ export function PortfolioPositionForm({
             : ""
         : correction.details?.fees_known === false
           ? ""
-          : correction.fees
+          : amount(correction.fees)
       : "",
   );
   const [feesManual, setFeesManual] = useState(() => Boolean(correction));
@@ -134,6 +137,7 @@ export function PortfolioPositionForm({
   const [order, setOrder] = useState(
     correction ? String(correction.day_order) : "",
   );
+  const [orderManual, setOrderManual] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -266,23 +270,35 @@ export function PortfolioPositionForm({
       setError("请选择成本口径；不确定可以先保存参考值。");
       return;
     }
+    const trimmedQuantity = quantity.trim();
+    const trimmedCost = cost.trim();
+    const trimmedCustom = prefs.custom?.trim() ?? "";
+    const resolvedDayOrder =
+      balance || reversal || settingsOnly
+        ? null
+        : order.trim()
+          ? !correction || orderManual || date === correction.event_date
+            ? Number(order.trim())
+            : null
+          : null;
     const body = {
       expected_version: version,
       code: stock.code,
       kind,
       event_date: date,
-        quantity: settingsOnly || reversal ? "0" : quantity,
-        cost: settingsOnly || reversal ? "0" : shareOnly ? "0" : cost,
-        input_mode: balance ? mode : ("per_share" as const),
-        basis: basis || prefs.basis || ("weighted" as Basis),
-        fees: canHaveFees ? fees.trim() || null : null,
+      quantity: settingsOnly || reversal ? "0" : trimmedQuantity,
+      cost: settingsOnly || reversal ? "0" : shareOnly ? "0" : trimmedCost,
+      input_mode: balance ? mode : ("per_share" as const),
+      basis: basis || prefs.basis || ("weighted" as Basis),
+      fees: canHaveFees ? fees.trim() || null : null,
       preferences: {
         ...prefs,
         basis: balance ? (basis as Basis) : prefs.basis,
+        custom: prefs.forecast === "custom" ? trimmedCustom || null : null,
       },
-      day_order: order ? Number(order) : null,
-      note,
-      evidence,
+      day_order: resolvedDayOrder,
+      note: note.trim(),
+      evidence: evidence.trim(),
       reverses_id: correction?.id ?? null,
     };
     const content = JSON.stringify(body);
@@ -508,7 +524,17 @@ export function PortfolioPositionForm({
                   value={date}
                   min={stock?.listed_on ?? undefined}
                   max={shanghaiToday()}
-                  onChange={(e) => setDate(e.target.value)}
+                  onChange={(e) => {
+                    const nextDate = e.target.value;
+                    setDate(nextDate);
+                    if (
+                      correction &&
+                      !orderManual &&
+                      nextDate !== correction.event_date
+                    ) {
+                      setOrder("");
+                    }
+                  }}
                   required
                 />
               </label>
@@ -855,7 +881,10 @@ export function PortfolioPositionForm({
                     max={1000000}
                     step={1}
                     value={order}
-                    onChange={(e) => setOrder(e.target.value)}
+                    onChange={(e) => {
+                      setOrderManual(true);
+                      setOrder(e.target.value);
+                    }}
                   />
                   <p className="text-xs text-muted">
                     数字越小越早；如补录先买后卖，可在查看流水后调整。

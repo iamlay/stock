@@ -656,7 +656,7 @@ def prepare(session, user_id, account_id, data, rows):
         if q * price + fees >= Decimal("100000000000000"):
             fail("amount_overflow", "交易总额超过允许范围")
     elif kind in {"bonus", "reinvest"}:
-        if data["cost"] not in {"", "0", "0.0"}:
+        if data["cost"] != "" and decimal_input(data["cost"]) != ZERO:
             fail("invalid_cost", "送股和分红复投不填写成交价")
         if data["fees"] is not None and decimal_input(data["fees"]) != ZERO:
             fail("invalid_fees", "送股和分红复投不产生交易费用")

@@ -486,3 +486,137 @@ def test_fee_settings_crud_isolation_and_calculations(ledger):
     assert compute_dividend_tax(cfg, "a_share", Decimal("500")) == Decimal("50.00")
     assert compute_dividend_tax(cfg, "etf", Decimal("500")) is None
 
+
+def test_edit_single_transaction_entries_all_kinds_and_date_move(ledger):
+    # 1. Create snapshot and edit it (quantity, cost, fee, date)
+    s1 = save(
+        ledger,
+        input_data(
+            kind="snapshot",
+            event_date="2025-01-02",
+            quantity="500",
+            cost="10.25",
+            basis="weighted",
+            fees="5",
+        ),
+    )
+    snap_id = s1["entries"][0]["id"]
+    s2 = save(
+        ledger,
+        input_data(
+            expected_version=s1["account_version"],
+            kind="snapshot",
+            event_date="2025-01-03",
+            quantity="600",
+            cost="9.855",
+            basis="weighted",
+            fees=None,
+            note="更正建仓快照",
+            reverses_id=snap_id,
+        ),
+    )
+    assert s2["positions"][0]["quantity"] == "600.000000"
+    assert s2["positions"][0]["costs"]["weighted"]["per_share"] == "9.855000"
+
+    # 2. Add two buys on different dates, then edit the second buy and move it to the first buy's date
+    b1 = save(
+        ledger,
+        input_data(
+            expected_version=s2["account_version"],
+            kind="buy",
+            event_date="2025-01-05",
+            quantity="100",
+            cost="10.50",
+            fees="5",
+        ),
+    )
+    b2 = save(
+        ledger,
+        input_data(
+            expected_version=b1["account_version"],
+            kind="buy",
+            event_date="2025-01-06",
+            quantity="200",
+            cost="11.00",
+            fees="5",
+        ),
+    )
+    b2_entry = next(e for e in b2["entries"] if e["active"] and e["event_date"] == "2025-01-06")
+    b2_edited = save(
+        ledger,
+        input_data(
+            expected_version=b2["account_version"],
+            kind="buy",
+            event_date="2025-01-05",
+            quantity="300",
+            cost="10.80",
+            fees="6",
+            day_order=None,
+            note="更正成交日期与数量",
+            reverses_id=b2_entry["id"],
+        ),
+    )
+    assert b2_edited["positions"][0]["quantity"] == "1000.000000"
+
+    # 3. Add bonus and edit it even when cost is formatted as "0.000000"
+    bon = save(
+        ledger,
+        input_data(
+            expected_version=b2_edited["account_version"],
+            kind="bonus",
+            event_date="2025-01-10",
+            quantity="50",
+            cost="0",
+            fees=None,
+        ),
+    )
+    bon_entry = next(e for e in bon["entries"] if e["active"] and e["kind"] == "bonus")
+    bon_edited = save(
+        ledger,
+        input_data(
+            expected_version=bon["account_version"],
+            kind="bonus",
+            event_date="2025-01-10",
+            quantity="80",
+            cost="0.000000",
+            fees=None,
+            note="更正送股股数",
+            reverses_id=bon_entry["id"],
+        ),
+    )
+    assert bon_edited["positions"][0]["quantity"] == "1080.000000"
+
+    # 4. Add rebase and edit it
+    reb = save(
+        ledger,
+        input_data(
+            expected_version=bon_edited["account_version"],
+            kind="rebase",
+            event_date="2025-01-15",
+            quantity="1100",
+            cost="9.50",
+            basis="dividend",
+            fees=None,
+            note="校准持仓",
+            evidence="券商截图",
+        ),
+    )
+    reb_entry = next(e for e in reb["entries"] if e["active"] and e["kind"] == "rebase")
+    reb_edited = save(
+        ledger,
+        input_data(
+            expected_version=reb["account_version"],
+            kind="rebase",
+            event_date="2025-01-16",
+            quantity="1200",
+            cost="-1.25",
+            basis="dividend",
+            fees=None,
+            note="更正调整记录",
+            evidence="券商复核",
+            reverses_id=reb_entry["id"],
+        ),
+    )
+    assert reb_edited["positions"][0]["quantity"] == "1200.000000"
+    assert reb_edited["positions"][0]["costs"]["dividend"]["per_share"] == "-1.250000"
+
