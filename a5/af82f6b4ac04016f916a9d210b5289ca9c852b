@@ -1,0 +1,14 @@
+apps/api/tests/test_portfolio_positions.py
+  h_523b24c2ba7179 521-522
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a5af82f6b4ac04016f916a9d210b5289ca9c852b",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
