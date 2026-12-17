@@ -1,0 +1,26 @@
+.github/workflows/etl.yml
+  h_523b24c2ba7179 66-69
+.github/workflows/stock-alerts.yml
+  h_523b24c2ba7179 36-39
+apps/api/app/cli.py
+  h_523b24c2ba7179 6,14,130-135,140
+apps/api/app/services/apns.py
+  h_523b24c2ba7179 124,164-168
+apps/api/tests/test_apns.py
+  h_523b24c2ba7179 68
+docs/DEPLOYMENT.md
+  h_523b24c2ba7179 210-213,216
+etl/cli.py
+  h_523b24c2ba7179 17,20,543-548,552-553
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5b8e5adbe454314a13e4d3ea8b4ca3c00428ac41",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
