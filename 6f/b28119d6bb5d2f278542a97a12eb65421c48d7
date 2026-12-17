@@ -1,0 +1,28 @@
+apps/api/alembic/versions/f6a7b8c9d0e1_watchlist_targets.py
+  h_523b24c2ba7179 1-51
+apps/api/app/api/v1/auth.py
+  h_523b24c2ba7179 33,834
+apps/api/app/api/v1/router.py
+  h_523b24c2ba7179 20,37
+apps/api/app/api/v1/watchlist_targets.py
+  h_523b24c2ba7179 1-160
+apps/api/app/db/models.py
+  h_523b24c2ba7179 961-982
+apps/api/app/services/alerts.py
+  h_523b24c2ba7179 4-5,14-16,19,24,30-69,78,87,89-90,93-95,105-106,109,114-117,122-129,178-179,212-213,259-260,307-308,364-365,384-535,549
+apps/api/tests/test_alerts.py
+  h_523b24c2ba7179 2,10-13,19,140-419
+etl/pipeline.py
+  h_523b24c2ba7179 25,337-344
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6fb28119d6bb5d2f278542a97a12eb65421c48d7",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
