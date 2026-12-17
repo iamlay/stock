@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import secrets
 import string
+import sys
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, update
@@ -10,6 +11,7 @@ from sqlalchemy import select, update
 from app.db.models import RedeemCode, User
 from app.db.session import SessionLocal
 from app.services.alerts import run_stock_alerts
+from app.services.apns import missing_apns_env_fields
 from app.services.invites import expire_invites
 from app.services.portfolio_income import generate_due_receipts
 from app.settings import settings
@@ -125,11 +127,17 @@ def cmd_rotate_tokens(_: argparse.Namespace) -> int:
 
 
 def cmd_stock_alerts(_: argparse.Namespace) -> int:
+    if not settings.apns_configured:
+        print(
+            "stock alerts: WARN APNs not configured "
+            f"(missing: {', '.join(missing_apns_env_fields())}); iOS pushes skipped",
+            file=sys.stderr,
+        )
     with SessionLocal() as session:
         result = run_stock_alerts(session)
     print(
         f"stock alerts users={result['users']} notifications={result['notifications']} "
-        f"emails={result['emails']}"
+        f"emails={result['emails']} pushes={result['pushes']}"
     )
     return 0
 

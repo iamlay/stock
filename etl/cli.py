@@ -14,8 +14,10 @@ from app.db.models import (
 )
 from app.db.session import SessionLocal
 from app.services.alerts import run_stock_alerts
+from app.services.apns import missing_apns_env_fields
 from app.services.invites import expire_invites
 from app.services.status import collect_status
+from app.settings import settings
 from sqlalchemy import desc, func, select
 
 from etl.industry_phase0 import print_report as print_industry_report
@@ -538,10 +540,17 @@ def cmd_daily_all(args: argparse.Namespace) -> int:
     elif quote_error:
         print(f"daily-all: WARN watchlist_quotes failed={quote_error}", file=sys.stderr)
     if alerts_summary is not None:
+        if not settings.apns_configured:
+            print(
+                "daily-all: WARN APNs not configured "
+                f"(missing: {', '.join(missing_apns_env_fields())}); iOS pushes skipped",
+                file=sys.stderr,
+            )
         print(
             f"daily-all: alerts users={alerts_summary['users']} "
             f"notifications={alerts_summary['notifications']} "
-            f"emails={alerts_summary['emails']}"
+            f"emails={alerts_summary['emails']} "
+            f"pushes={alerts_summary['pushes']}"
         )
     elif alerts_error:
         print(f"daily-all: WARN alerts failed={alerts_error}", file=sys.stderr)

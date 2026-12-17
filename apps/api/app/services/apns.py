@@ -121,6 +121,7 @@ def send_apns_push(
         "apns-topic": settings.ios_bundle_id.strip(),
         "apns-push-type": "alert",
         "apns-priority": "10",
+        "apns-expiration": str(int(time.time()) + 86400),
     }
 
     if http_client is not None:
@@ -160,6 +161,11 @@ def dispatch_user_alert_pushes(
     sender=send_apns_push,
 ) -> int:
     if not settings.apns_configured and sender is send_apns_push:
+        logger.warning(
+            "APNs not configured (missing: %s); skipping iOS push for user=%s",
+            ", ".join(missing_apns_env_fields()),
+            user_id,
+        )
         return 0
 
     devices = session.scalars(

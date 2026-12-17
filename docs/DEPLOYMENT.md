@@ -207,9 +207,13 @@ GitHub Actions 免费 `schedule` 在高峰期可能出现 10+ 小时排队延迟
 
 ```text
 STOCKLAB_DATABASE_URL=${{Postgres.DATABASE_URL}}
+STOCKLAB_APNS_TEAM_ID=<与 API 服务一致>
+STOCKLAB_APNS_KEY_ID=<与 API 服务一致>
+STOCKLAB_APNS_PRIVATE_KEY_PEM=<与 API 服务一致>
+STOCKLAB_IOS_BUNDLE_ID=com.iamlay.stocklab
 ```
 
-（若需要触发邮件提醒，一并配置邮件相关变量，或加 `--skip-alerts` 交由独立提醒任务执行。）
+（若需要触发邮件提醒，一并配置邮件相关变量；若未配置 APNs 变量，盘后提醒只会写站内记录而跳过 iOS 推送；若不想在此任务触发提醒，请加 `--skip-alerts` 交由独立提醒任务执行，避免多任务抢先去重导致漏推。）
 
 4. **Settings → Deploy → Custom Start Command**：
 

@@ -65,6 +65,7 @@ def test_send_apns_push_handles_success_and_410():
     assert ok.invalid_token is False
     assert ok_client.calls[0]["url"] == "https://api.sandbox.push.apple.com/3/device/tok-1"
     assert ok_client.calls[0]["headers"]["apns-topic"] == settings.ios_bundle_id
+    assert int(ok_client.calls[0]["headers"]["apns-expiration"]) > 0
 
     gone_client = _FakeClient(_FakeResponse(410, {"reason": "Unregistered"}))
     gone = send_apns_push(

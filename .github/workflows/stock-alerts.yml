@@ -33,6 +33,10 @@ jobs:
       - name: Generate watchlist alerts
         env:
           STOCKLAB_DATABASE_URL: ${{ secrets.STOCKLAB_DATABASE_URL }}
+          STOCKLAB_APNS_TEAM_ID: ${{ secrets.STOCKLAB_APNS_TEAM_ID }}
+          STOCKLAB_APNS_KEY_ID: ${{ secrets.STOCKLAB_APNS_KEY_ID }}
+          STOCKLAB_APNS_PRIVATE_KEY_PEM: ${{ secrets.STOCKLAB_APNS_PRIVATE_KEY_PEM }}
+          STOCKLAB_IOS_BUNDLE_ID: ${{ secrets.STOCKLAB_IOS_BUNDLE_ID || 'com.iamlay.stocklab' }}
         run: |
           python -m app.cli portfolio-receipts
           python -m app.cli stock-alerts
