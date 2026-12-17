@@ -958,3 +958,25 @@ class ConversionEvent(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class WatchlistTarget(TimestampMixin, Base):
+    """Per-user heart-pick buy price / target dividend yield anchor for alerts & push."""
+
+    __tablename__ = "watchlist_targets"
+    __table_args__ = (
+        UniqueConstraint("user_id", "code", name="uq_watchlist_targets_user_code"),
+        Index("ix_watchlist_targets_user_id", "user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    code: Mapped[str] = mapped_column(
+        String(16), ForeignKey("instruments.code", ondelete="CASCADE"), nullable=False
+    )
+    mode: Mapped[str] = mapped_column(String(16), nullable=False, default="price")
+    target_price: Mapped[float] = mapped_column(Numeric(12, 4), nullable=False)
+    target_yield_pct: Mapped[float | None] = mapped_column(Numeric(6, 2))
+    note: Mapped[str] = mapped_column(String(200), nullable=False, default="")

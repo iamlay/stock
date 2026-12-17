@@ -17,6 +17,7 @@ from app.api.v1 import (
     stock_watchlist,
     stocks,
     watchlist,
+    watchlist_targets,
 )
 
 api_router = APIRouter()
@@ -33,6 +34,7 @@ api_router.include_router(stocks.admin_router)
 api_router.include_router(stock_watchlist.router)
 api_router.include_router(notifications.router)
 api_router.include_router(watchlist.router)
+api_router.include_router(watchlist_targets.router)
 api_router.include_router(plans.router)
 api_router.include_router(billing.router)
 

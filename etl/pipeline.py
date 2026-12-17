@@ -22,6 +22,7 @@ from app.db.models import (
     StockRealtimeQuote,
     StockWatchlist,
     TradingCalendar,
+    WatchlistTarget,
 )
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
@@ -330,6 +331,14 @@ def sync_stock_watchlist_quotes(
                 select(StockWatchlist.code)
                 .join(Instrument, Instrument.code == StockWatchlist.code)
                 .where(Instrument.is_active.is_(True))
+                .distinct()
+            ).all()
+        )
+        codes.extend(
+            session.scalars(
+                select(WatchlistTarget.code)
+                .join(Instrument, Instrument.code == WatchlistTarget.code)
+                .where(Instrument.is_active.is_(True), Instrument.type == "stock")
                 .distinct()
             ).all()
         )

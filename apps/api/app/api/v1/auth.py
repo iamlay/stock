@@ -30,6 +30,7 @@ from app.db.models import (
     User,
     UserNotification,
     WatchlistItem,
+    WatchlistTarget,
 )
 from app.security import (
     clear_auth_cookie,
@@ -830,6 +831,7 @@ def delete_me(
     session.execute(delete(PortfolioDeletion).where(PortfolioDeletion.user_id == user.id))
     session.execute(delete(WatchlistItem).where(WatchlistItem.user_id == user.id))
     session.execute(delete(StockWatchlist).where(StockWatchlist.user_id == user.id))
+    session.execute(delete(WatchlistTarget).where(WatchlistTarget.user_id == user.id))
     session.execute(delete(UserNotification).where(UserNotification.user_id == user.id))
     session.execute(delete(AppleSubscription).where(AppleSubscription.user_id == user.id))
     session.execute(delete(DevicePushToken).where(DevicePushToken.user_id == user.id))

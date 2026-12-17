@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from decimal import Decimal
+from itertools import groupby
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -9,17 +11,62 @@ from app.db.models import (
     EtfShareDaily,
     Instrument,
     MarketDaily,
+    PortfolioAccount,
+    PortfolioEntry,
+    RealtimeQuote,
     StockDividend,
     StockMetric,
+    StockRealtimeQuote,
     StockWatchlist,
     User,
     UserNotification,
     WatchlistItem,
+    WatchlistTarget,
 )
 from app.services.apns import dispatch_user_alert_pushes
 from app.services.bollinger import compute_bollinger
 from app.services.email import EmailNotConfigured, EmailSendError, send_email
 from app.services.membership import has_premium_access
+from app.services.portfolio_positions import project
+from app.services.quote_freshness import is_etf_quote_fresh, is_realtime_quote_fresh
+
+
+def _active_portfolio_holdings_by_user(
+    session: Session,
+) -> tuple[dict[int, set[str]], dict[int, set[str]]]:
+    """Replay active non-archived portfolio ledgers to find each user's held stocks & ETFs."""
+    rows = session.execute(
+        select(PortfolioEntry, Instrument.type)
+        .join(
+            PortfolioAccount,
+            (PortfolioAccount.id == PortfolioEntry.account_id)
+            & (PortfolioAccount.user_id == PortfolioEntry.user_id),
+        )
+        .join(Instrument, Instrument.code == PortfolioEntry.code)
+        .where(
+            PortfolioAccount.is_archived.is_(False),
+            Instrument.is_active.is_(True),
+            Instrument.type.in_(["stock", "etf"]),
+        )
+        .order_by(PortfolioEntry.user_id, PortfolioEntry.account_id)
+    ).all()
+
+    held_stocks: dict[int, set[str]] = {}
+    held_etfs: dict[int, set[str]] = {}
+    for (user_id, _account_id), grp in groupby(
+        rows, key=lambda pair: (pair[0].user_id, pair[0].account_id)
+    ):
+        group_list = list(grp)
+        type_by_code = {entry.code: inst_type for entry, inst_type in group_list}
+        for pos in project([entry for entry, _ in group_list]):
+            if Decimal(pos["quantity"]) <= 0:
+                continue
+            code = pos["code"]
+            if type_by_code.get(code) == "etf":
+                held_etfs.setdefault(user_id, set()).add(code)
+            else:
+                held_stocks.setdefault(user_id, set()).add(code)
+    return held_stocks, held_etfs
 
 
 def _send_digest(user: User, lines: list[str]) -> bool:
@@ -28,7 +75,7 @@ def _send_digest(user: User, lines: list[str]) -> bool:
     try:
         send_email(
             user.email,
-            "StockLab 自选提醒",
+            "守息 标的提醒",
             "你关注的标的有新的提醒：\n\n" + "\n".join(f"- {line}" for line in lines),
         )
         return True
@@ -37,10 +84,15 @@ def _send_digest(user: User, lines: list[str]) -> bool:
 
 
 def run_stock_alerts(session: Session, *, as_of: date | None = None) -> dict:
-    """Create in-app alerts and optional email digests for watchlists."""
+    """Create in-app alerts, email digests, and APNs pushes for watchlists, holdings & targets."""
     today = as_of or date.today()
+    held_stocks_by_user, held_etfs_by_user = _active_portfolio_holdings_by_user(session)
+
     user_ids = set(session.scalars(select(WatchlistItem.user_id)).all())
     user_ids.update(session.scalars(select(StockWatchlist.user_id)).all())
+    user_ids.update(session.scalars(select(WatchlistTarget.user_id)).all())
+    user_ids.update(held_stocks_by_user.keys())
+    user_ids.update(held_etfs_by_user.keys())
     if not user_ids:
         return {"users": 0, "notifications": 0, "emails": 0, "pushes": 0}
 
@@ -50,16 +102,29 @@ def run_stock_alerts(session: Session, *, as_of: date | None = None) -> dict:
     created_total = 0
     emails = 0
     pushes = 0
+    iso = today.isocalendar()
+    week_key = f"{iso.year}-W{iso.week:02d}"
 
     for user in users:
-        stock_codes = list(
+        watch_stock_codes = set(
             session.scalars(
                 select(StockWatchlist.code).where(StockWatchlist.user_id == user.id)
             ).all()
         )
-        etf_codes = list(
+        held_stock_codes = held_stocks_by_user.get(user.id, set())
+        stock_codes = sorted(watch_stock_codes | held_stock_codes)
+
+        watch_etf_codes = set(
             session.scalars(
                 select(WatchlistItem.code).where(WatchlistItem.user_id == user.id)
+            ).all()
+        )
+        held_etf_codes = held_etfs_by_user.get(user.id, set())
+        etf_codes = sorted(watch_etf_codes | held_etf_codes)
+
+        targets = list(
+            session.scalars(
+                select(WatchlistTarget).where(WatchlistTarget.user_id == user.id)
             ).all()
         )
 
@@ -110,7 +175,8 @@ def run_stock_alerts(session: Session, *, as_of: date | None = None) -> dict:
                 if key in existing:
                     continue
                 direction = "上涨" if change > 0 else "下跌"
-                title = f"{instrument.name} 今日{direction} {abs(change):.2f}%"
+                prefix = "持仓·" if code in held_stock_codes else ""
+                title = f"{prefix}{instrument.name} 今日{direction} {abs(change):.2f}%"
                 session.add(
                     UserNotification(
                         user_id=user.id,
@@ -143,7 +209,8 @@ def run_stock_alerts(session: Session, *, as_of: date | None = None) -> dict:
                         continue
                     instrument = instruments.get(dividend.code)
                     name = instrument.name if instrument else dividend.code
-                    title = f"{name} 将于 {dividend.ex_date.isoformat()} 除息"
+                    prefix = "持仓·" if dividend.code in held_stock_codes else ""
+                    title = f"{prefix}{name} 将于 {dividend.ex_date.isoformat()} 除息"
                     session.add(
                         UserNotification(
                             user_id=user.id,
@@ -189,7 +256,8 @@ def run_stock_alerts(session: Session, *, as_of: date | None = None) -> dict:
                     key = f"grid:{latest_date.isoformat()}:{code}:{grid_yield:g}"
                     if key in existing:
                         continue
-                    title = f"{instrument.name} 跌破 {grid_yield:g}% 股息网格"
+                    prefix = "持仓·" if code in held_stock_codes else ""
+                    title = f"{prefix}{instrument.name} 跌破 {grid_yield:g}% 股息网格"
                     session.add(
                         UserNotification(
                             user_id=user.id,
@@ -210,8 +278,6 @@ def run_stock_alerts(session: Session, *, as_of: date | None = None) -> dict:
                     new_count += 1
 
             if user.alert_resonance and has_premium_access(user):
-                iso = today.isocalendar()
-                week_key = f"{iso.year}-W{iso.week:02d}"
                 for code in stock_codes:
                     metric = stock_metrics.get(code)
                     instrument = instruments.get(code)
@@ -238,7 +304,8 @@ def run_stock_alerts(session: Session, *, as_of: date | None = None) -> dict:
                     key = f"resonance:{week_key}:{code}"
                     if key in existing:
                         continue
-                    title = f"{instrument.name} 低估值 + 低位共振"
+                    prefix = "持仓·" if code in held_stock_codes else ""
+                    title = f"{prefix}{instrument.name} 低估值 + 低位共振"
                     session.add(
                         UserNotification(
                             user_id=user.id,
@@ -294,7 +361,8 @@ def run_stock_alerts(session: Session, *, as_of: date | None = None) -> dict:
                     continue
                 name = etf_names.get(row.code, row.code)
                 direction = "上涨" if change > 0 else "下跌"
-                title = f"{name} 今日{direction} {abs(change):.2f}%"
+                prefix = "持仓·" if row.code in held_etf_codes else ""
+                title = f"{prefix}{name} 今日{direction} {abs(change):.2f}%"
                 session.add(
                     UserNotification(
                         user_id=user.id,
@@ -306,6 +374,158 @@ def run_stock_alerts(session: Session, *, as_of: date | None = None) -> dict:
                             f"触发阈值 {threshold:g}%。"
                         ),
                         link=f"/etf/{row.code}",
+                        dedupe_key=key,
+                    )
+                )
+                existing.add(key)
+                lines.append(title)
+                new_count += 1
+
+        if targets:
+            target_codes = sorted({item.code for item in targets})
+            target_instruments = {
+                item.code: item
+                for item in session.scalars(
+                    select(Instrument).where(Instrument.code.in_(target_codes))
+                ).all()
+            }
+            target_metrics = {
+                item.code: item
+                for item in session.scalars(
+                    select(StockMetric).where(StockMetric.code.in_(target_codes))
+                ).all()
+            }
+            target_stock_quotes = {
+                item.code: item
+                for item in session.scalars(
+                    select(StockRealtimeQuote).where(StockRealtimeQuote.code.in_(target_codes))
+                ).all()
+            }
+            target_etf_quotes = {
+                item.code: item
+                for item in session.scalars(
+                    select(RealtimeQuote).where(RealtimeQuote.code.in_(target_codes))
+                ).all()
+            }
+            latest_bar_sub = (
+                select(
+                    MarketDaily.code,
+                    func.max(MarketDaily.trade_date).label("trade_date"),
+                )
+                .where(MarketDaily.code.in_(target_codes))
+                .group_by(MarketDaily.code)
+                .subquery()
+            )
+            target_latest_bars = {
+                row.code: (row.trade_date, float(row.close))
+                for row in session.scalars(
+                    select(MarketDaily)
+                    .join(
+                        latest_bar_sub,
+                        (MarketDaily.code == latest_bar_sub.c.code)
+                        & (MarketDaily.trade_date == latest_bar_sub.c.trade_date),
+                    )
+                    .where(MarketDaily.code.in_(target_codes))
+                ).all()
+            }
+
+            for target in targets:
+                instrument = target_instruments.get(target.code)
+                if instrument is None:
+                    continue
+                is_etf = instrument.type == "etf"
+                bar_info = target_latest_bars.get(target.code)
+                latest_bar_date = bar_info[0] if bar_info is not None else None
+                latest_bar_close = bar_info[1] if bar_info is not None else 0.0
+
+                current_price = 0.0
+                metric = target_metrics.get(target.code)
+                if is_etf:
+                    etf_quote = target_etf_quotes.get(target.code)
+                    if (
+                        etf_quote is not None
+                        and float(etf_quote.price) > 0
+                        and is_etf_quote_fresh(etf_quote.trade_date, latest_bar_date)
+                    ):
+                        current_price = float(etf_quote.price)
+                    elif latest_bar_close > 0:
+                        current_price = latest_bar_close
+                else:
+                    stock_quote = target_stock_quotes.get(target.code)
+                    has_metric_price = (
+                        metric is not None and metric.price is not None and float(metric.price) > 0
+                    )
+                    if (
+                        stock_quote is not None
+                        and float(stock_quote.price) > 0
+                        and is_realtime_quote_fresh(
+                            stock_quote.quote_time,
+                            metric.updated_at if has_metric_price and metric is not None else None,
+                        )
+                    ):
+                        current_price = float(stock_quote.price)
+                    elif has_metric_price and metric is not None and metric.price is not None:
+                        current_price = float(metric.price)
+                    elif latest_bar_close > 0:
+                        current_price = latest_bar_close
+
+                if current_price <= 0:
+                    continue
+
+                effective_target_price = round(float(target.target_price), 2)
+                target_yield = (
+                    float(target.target_yield_pct)
+                    if target.target_yield_pct is not None
+                    else None
+                )
+                current_yield: float | None = None
+                if (
+                    target.mode == "yield"
+                    and target_yield is not None
+                    and target_yield > 0
+                    and metric is not None
+                    and metric.price is not None
+                    and float(metric.price) > 0
+                    and metric.dividend_yield_ttm is not None
+                    and float(metric.dividend_yield_ttm) > 0
+                ):
+                    annual_cash = float(metric.price) * float(metric.dividend_yield_ttm) / 100.0
+                    effective_target_price = round(annual_cash / (target_yield / 100.0), 2)
+                    current_yield = round(annual_cash / current_price * 100.0, 2)
+
+                if effective_target_price <= 0 or current_price > effective_target_price:
+                    continue
+
+                key = f"target:{week_key}:{target.code}:{target.mode}:{effective_target_price:.2f}"
+                if key in existing:
+                    continue
+
+                is_held = target.code in held_stock_codes or target.code in held_etf_codes
+                prefix = "持仓·" if is_held else ""
+                if target.mode == "yield" and target_yield is not None:
+                    title = f"{prefix}{instrument.name} 触及 {target_yield:g}% 目标息率买点"
+                    yield_suffix = (
+                        f"（当前息率约 {current_yield:.2f}%）" if current_yield is not None else ""
+                    )
+                    body = (
+                        f"{target.code} {instrument.name} 现价 ¥{current_price:.2f}，"
+                        f"已触及目标息率 {target_yield:g}% 对应买点 ¥{effective_target_price:.2f}"
+                        f"{yield_suffix}。"
+                    )
+                else:
+                    title = f"{prefix}{instrument.name} 触及 ¥{effective_target_price:.2f} 心选买点"
+                    body = (
+                        f"{target.code} {instrument.name} 现价 ¥{current_price:.2f}，"
+                        f"已触及你设定的心选买点 ¥{effective_target_price:.2f}。"
+                    )
+                session.add(
+                    UserNotification(
+                        user_id=user.id,
+                        type="target",
+                        code=target.code,
+                        title=title,
+                        body=body,
+                        link=f"/etf/{target.code}" if is_etf else f"/stocks/{target.code}",
                         dedupe_key=key,
                     )
                 )
@@ -326,7 +546,7 @@ def run_stock_alerts(session: Session, *, as_of: date | None = None) -> dict:
                     )
                 ).all()
             )
-            push_title = lines[0] if len(lines) == 1 else f"StockLab 有 {len(lines)} 条新自选提醒"
+            push_title = lines[0] if len(lines) == 1 else f"守息 有 {len(lines)} 条新提醒"
             push_body = lines[0] if len(lines) == 1 else "；".join(lines[:3])
             pushes += dispatch_user_alert_pushes(
                 session,
