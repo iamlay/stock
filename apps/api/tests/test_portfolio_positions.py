@@ -518,7 +518,8 @@ def test_edit_single_transaction_entries_all_kinds_and_date_move(ledger):
     assert s2["positions"][0]["quantity"] == "600.000000"
     assert s2["positions"][0]["costs"]["weighted"]["per_share"] == "9.855000"
 
-    # 2. Add two buys on different dates, then edit the second buy and move it to the first buy's date
+    # 2. Add two buys on different dates, then edit the second buy
+    #    and move it to the first buy's date
     b1 = save(
         ledger,
         input_data(
