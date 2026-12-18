@@ -19,6 +19,11 @@ type CalendarItem = {
   amount: string | null;
   remaining_amount: string | null;
   reason: string | null;
+  is_reference?: boolean;
+  known_since?: string | null;
+  history_status?: "recorded" | "before_history" | "missing" | "no_holding" | null;
+  can_backfill?: boolean;
+  status_note?: string | null;
 };
 
 type Day = { date: string; items: CalendarItem[] };
@@ -61,6 +66,10 @@ const STATUS: Record<string, string> = {
   settled: "已收齐",
   review: "待核对",
   void: "已失效",
+  implemented: "已实施",
+  approved: "已通过",
+  proposed: "预案",
+  received: "已到账",
 };
 
 function money(value: string | null | undefined): string {
@@ -354,15 +363,58 @@ export function IncomeHome() {
           {(selected ? byDate.get(selected) ?? [] : []).map((item, index) => (
             <div key={`${item.code}-${index}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
               <div>
-                <p className="text-sm text-ink">
-                  {item.code} · {item.date_type_label}
+                <p className="flex flex-wrap items-center gap-1.5 text-sm text-ink">
+                  <span>
+                    {item.code} · {item.date_type_label}
+                  </span>
+                  {item.is_reference ? (
+                    <span className="rounded-sm bg-paper px-1.5 py-0.5 text-[10px] text-muted">
+                      参考
+                    </span>
+                  ) : null}
+                  {item.history_status === "before_history" ? (
+                    <span className="rounded-sm bg-paper px-1.5 py-0.5 text-[10px] text-muted">
+                      早于持仓
+                    </span>
+                  ) : item.history_status === "missing" ? (
+                    <span className="rounded-sm bg-amber-soft px-1.5 py-0.5 text-[10px] text-amber">
+                      待补录
+                    </span>
+                  ) : item.history_status === "recorded" && item.stage !== "received" ? (
+                    <span className="rounded-sm bg-jade-soft px-1.5 py-0.5 text-[10px] text-jade-deep">
+                      已登记
+                    </span>
+                  ) : null}
                 </p>
                 <p className="mt-1 text-xs text-muted">
                   {item.plan || "—"}
-                  {item.amount ? ` · ${money(item.amount)}` : ""}
+                  {item.amount
+                    ? ` · ${item.is_reference ? "参考 " : ""}${money(item.amount)}`
+                    : ""}
                 </p>
+                {item.status_note ? (
+                  <p
+                    className={`mt-1 text-xs ${
+                      item.history_status === "before_history" ? "text-muted" : "text-amber"
+                    }`}
+                  >
+                    {item.status_note}
+                  </p>
+                ) : null}
               </div>
-              <span className="text-xs text-jade-deep">{STATUS[item.stage] ?? item.stage}</span>
+              <div className="flex items-center gap-2">
+                {item.can_backfill ? (
+                  <Link
+                    href={`/portfolio/${item.code}/dividends/backfill`}
+                    className="rounded-sm bg-jade px-2.5 py-1 text-xs text-paper hover:bg-jade-deep"
+                  >
+                    {item.history_status === "before_history" ? "去补录" : "一键补录"}
+                  </Link>
+                ) : null}
+                <span className="text-xs text-jade-deep">
+                  {STATUS[item.stage] ?? item.stage}
+                </span>
+              </div>
             </div>
           ))}
           {selected && (byDate.get(selected)?.length ?? 0) === 0 ? (
