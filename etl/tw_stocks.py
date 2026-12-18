@@ -96,6 +96,10 @@ def seed_tw_universe(session: Session, *, codes: list[str] | None = None) -> int
             inst.lot_size = seed.lot_size
             inst.is_active = True
 
+    # Flush parent Instrument rows before inserting child profile rows (PostgreSQL FK order).
+    session.flush()
+
+    for seed in seeds:
         if seed.type == "etf":
             extra = {"dividend_freq": seed.dividend_freq} if seed.dividend_freq else {}
             prof = etf_profiles.get(seed.code)

@@ -95,6 +95,10 @@ def seed_universe(session: Session) -> int:
             instrument.exchange = seed.exchange
             instrument.is_active = True
 
+    # Flush parent Instrument rows before inserting child EtfProfile rows (FK order).
+    session.flush()
+
+    for seed in ETF_UNIVERSE:
         profile = profiles.get(seed.code)
         if profile is None:
             profile = EtfProfile(

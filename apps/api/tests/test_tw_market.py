@@ -7,7 +7,7 @@ import pytest
 from etl.pipeline import seed_universe, sync_calendar
 from etl.tw_stocks import refresh_tw_metrics, seed_tw_universe
 from etl.tw_universe import TW_ETF_UNIVERSE, TW_STOCK_UNIVERSE, TW_UNIVERSE
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.api.v1.etfs import list_etfs
@@ -75,6 +75,7 @@ def test_tw_universe_integrity() -> None:
 
 
 def test_seed_isolation_and_composite_calendar(session: Session) -> None:
+    session.execute(text("PRAGMA foreign_keys=ON"))
     seed_tw_universe(session, codes=["00878.TW", "00687B.TWO", "2330.TW"])
     seed_universe(session)  # CN ETF seed must NOT retire TW ETFs
 
