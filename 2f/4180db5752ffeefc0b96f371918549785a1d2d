@@ -1,0 +1,14 @@
+apps/api/app/db/session.py
+  h_523b24c2ba7179 8-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2f4180db5752ffeefc0b96f371918549785a1d2d",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
