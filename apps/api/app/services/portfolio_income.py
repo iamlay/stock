@@ -10,11 +10,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import NAMESPACE_URL, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
+from etl.sources.dividend_events import STAGES
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
@@ -26,6 +27,7 @@ from app.db.models import (
     Instrument,
     PortfolioAccount,
     PortfolioEntry,
+    StockDividend,
 )
 from app.services import portfolio as accounts
 from app.services.portfolio_ledger import (
@@ -682,16 +684,156 @@ def _month_key(value: date) -> str:
     return value.strftime("%Y-%m")
 
 
+def _calendar_events(session: Session, codes: list[str], *, today: date) -> list[dict]:
+    """Merge DividendEvent versions with live StockDividend rows for calendar display.
+
+    Follows ADR-0013 precedence so the calendar stays populated even before
+    ``dividend_events`` is backfilled/reviewed, without ever feeding unreviewed
+    rows into ``sync_entitlements``.
+    """
+    if not codes:
+        return []
+    legacy_rows = list(
+        session.scalars(select(StockDividend).where(StockDividend.code.in_(codes))).all()
+    )
+    legacy_by_id = {row.id: row for row in legacy_rows}
+    versions = _current_events(session, codes)
+
+    candidates: list[dict] = []
+    suppressed_legacy_ids: set[int] = set()
+    reviewed_by_code: dict[str, list[dict]] = {}
+
+    for event, version in versions:
+        linked = legacy_by_id.get(event.legacy_dividend_id) if event.legacy_dividend_id else None
+        reviewed = version.evidence_status == "reviewed"
+        if linked is not None and not reviewed:
+            # Unreviewed backfills are frozen snapshots; prefer live StockDividend row.
+            continue
+        if linked is not None:
+            suppressed_legacy_ids.add(linked.id)
+        if version.stage not in {"implemented", "approved", "proposed"}:
+            continue
+        item = {
+            "event_id": event.id,
+            "code": event.code,
+            "report_date": version.report_date,
+            "record_date": version.record_date,
+            "ex_date": version.ex_date,
+            "payment_date": version.payment_date,
+            "cash_per_share": (
+                Decimal(version.cash_per_share) if version.cash_per_share is not None else None
+            ),
+            "stage": version.stage,
+            "plan": version.plan or "",
+            "reviewed": reviewed,
+            "is_reference": not reviewed,
+            "is_legacy": False,
+        }
+        candidates.append(item)
+        if reviewed:
+            reviewed_by_code.setdefault(event.code, []).append(item)
+
+    for row in legacy_rows:
+        if row.id in suppressed_legacy_ids:
+            continue
+        cash = Decimal(row.cash_per_share) if row.cash_per_share is not None else None
+        if cash is None or not cash.is_finite() or cash <= ZERO:
+            continue
+        raw_stage = STAGES.get(row.progress, "historical" if not row.progress else "unknown")
+        if raw_stage == "historical":
+            if row.ex_date is None or row.ex_date > today:
+                continue
+            stage = "implemented"
+        elif raw_stage in {"implemented", "approved", "proposed"}:
+            stage = raw_stage
+        else:
+            continue
+        matched_reviewed = any(
+            r["report_date"] is not None
+            and r["report_date"] == row.report_date
+            and (r["ex_date"] == row.ex_date or (r["ex_date"] is None and r["plan"] == row.plan))
+            for r in reviewed_by_code.get(row.code, [])
+        )
+        if matched_reviewed:
+            continue
+        candidates.append(
+            {
+                "event_id": f"legacy:{row.id}",
+                "code": row.code,
+                "report_date": row.report_date,
+                "record_date": None,
+                "ex_date": row.ex_date,
+                "payment_date": None,
+                "cash_per_share": cash,
+                "stage": stage,
+                "plan": row.plan or "",
+                "reviewed": False,
+                "is_reference": True,
+                "is_legacy": True,
+            }
+        )
+
+    deduped: list[dict] = []
+    grouped: dict[tuple[str, date, date], list[dict]] = {}
+    for item in candidates:
+        if item["report_date"] is not None and item["ex_date"] is not None:
+            grouped.setdefault((item["code"], item["report_date"], item["ex_date"]), []).append(
+                item
+            )
+        else:
+            deduped.append(item)
+    for group in grouped.values():
+        group.sort(key=lambda r: (not r["reviewed"], r["is_legacy"], str(r["event_id"])))
+        deduped.append(group[0])
+    return deduped
+
+
 def _event_amount(
-    rows: list[PortfolioEntry], event, version
-) -> tuple[str | None, str | None, str | None]:
-    if version.record_date is None or version.cash_per_share is None:
-        return None, None, "missing_record_date_or_cash"
-    quantity, known_since, reason = quantity_at(rows, event.code, version.record_date)
+    rows: list[PortfolioEntry],
+    *,
+    code: str,
+    record_date: date | None,
+    ex_date: date | None,
+    cash_per_share: Decimal | None,
+) -> tuple[str | None, str | None, str | None, date | None]:
+    eligibility_date = record_date or (ex_date - timedelta(days=1) if ex_date else None)
+    if eligibility_date is None or cash_per_share is None:
+        return None, None, "missing_record_date_or_cash", None
+    quantity, known_since, reason = quantity_at(rows, code, eligibility_date)
     if quantity is None or quantity <= 0 or reason:
-        return None, None, reason or "no_eligible_quantity"
-    amount = _money(quantity * Decimal(version.cash_per_share))
-    return format(quantity, ".6f"), format(amount, ".2f"), None
+        return None, None, reason or "no_eligible_quantity", known_since
+    amount = _money(quantity * cash_per_share)
+    return format(quantity, ".6f"), format(amount, ".2f"), None, known_since
+
+
+def _has_matching_receipt(
+    *,
+    code: str,
+    ex_date: date | None,
+    payment_date: date | None,
+    cash_per_share: Decimal | None,
+    entitlement_id: str | None,
+    receipts: list[DividendReceipt],
+) -> bool:
+    anchor = payment_date or ex_date
+    for rec in receipts:
+        if rec.code != code:
+            continue
+        if entitlement_id and rec.entitlement_id == entitlement_id:
+            return True
+        if anchor is None:
+            continue
+        day_diff = abs((rec.received_date - anchor).days)
+        ex_diff = abs((rec.received_date - ex_date).days) if ex_date else day_diff
+        min_diff = min(day_diff, ex_diff)
+        same_dps = (
+            cash_per_share is not None
+            and rec.cash_per_share is not None
+            and abs(Decimal(rec.cash_per_share) - cash_per_share) <= Decimal("0.001")
+        )
+        if (same_dps and min_diff <= 45) or min_diff <= 20:
+            return True
+    return False
 
 
 def income_home(session: Session, user_id: int, account_id: str, year: int) -> dict:
@@ -701,8 +843,8 @@ def income_home(session: Session, user_id: int, account_id: str, year: int) -> d
     accounts.own_account(session, user_id, account_id)
     rows = entries_for(session, user_id, account_id)
     codes = sorted({row.code for row in active_rows(rows) if row.kind != "preference"})
-    events = _current_events(session, codes)
     today = datetime.now(ZoneInfo("Asia/Shanghai")).date()
+    events = _calendar_events(session, codes, today=today)
     entitlements = session.scalars(
         select(DividendEntitlement).where(
             DividendEntitlement.account_id == account_id,
@@ -713,13 +855,15 @@ def income_home(session: Session, user_id: int, account_id: str, year: int) -> d
     entitlement_by_event = {row.event_id: row for row in entitlements}
     received_by_entitlement = _received_map(session, [row.id for row in entitlements])
     net_by_entitlement = _net_received_map(session, [row.id for row in entitlements])
-    receipts = session.scalars(
-        select(DividendReceipt).where(
-            DividendReceipt.account_id == account_id,
-            DividendReceipt.user_id == user_id,
-            DividendReceipt.status == "active",
-        )
-    ).all()
+    receipts = list(
+        session.scalars(
+            select(DividendReceipt).where(
+                DividendReceipt.account_id == account_id,
+                DividendReceipt.user_id == user_id,
+                DividendReceipt.status == "active",
+            )
+        ).all()
+    )
 
     months = {
         f"{year}-{month:02d}": {
@@ -735,11 +879,24 @@ def income_home(session: Session, user_id: int, account_id: str, year: int) -> d
     proposals: list[dict] = []
     event_rows: list[dict] = []
 
-    for event, version in events:
-        if version.stage not in {"implemented", "approved", "proposed"}:
-            continue
-        quantity, amount, reason = _event_amount(rows, event, version)
-        entitlement = entitlement_by_event.get(event.id)
+    for ev in events:
+        event_id: str = ev["event_id"]
+        code: str = ev["code"]
+        stage: str = ev["stage"]
+        record_date: date | None = ev["record_date"]
+        ex_date: date | None = ev["ex_date"]
+        payment_date: date | None = ev["payment_date"]
+        cash_per_share: Decimal | None = ev["cash_per_share"]
+        is_reference: bool = ev["is_reference"]
+
+        quantity, amount, reason, known_since = _event_amount(
+            rows,
+            code=code,
+            record_date=record_date,
+            ex_date=ex_date,
+            cash_per_share=cash_per_share,
+        )
+        entitlement = None if ev["is_legacy"] else entitlement_by_event.get(event_id)
         remaining = (
             max(
                 Decimal(entitlement.gross_amount)
@@ -749,19 +906,53 @@ def income_home(session: Session, user_id: int, account_id: str, year: int) -> d
             if entitlement
             else ZERO
         )
+        anchor_date = payment_date or ex_date
+        is_past_implemented = (
+            stage == "implemented" and anchor_date is not None and anchor_date <= today
+        )
+        if entitlement is not None:
+            is_recorded = remaining <= ZERO
+        else:
+            is_recorded = _has_matching_receipt(
+                code=code,
+                ex_date=ex_date,
+                payment_date=payment_date,
+                cash_per_share=cash_per_share,
+                entitlement_id=None,
+                receipts=receipts,
+            )
+
+        history_status: str | None = None
+        can_backfill = False
+        status_note: str | None = None
+        if is_recorded:
+            history_status = "recorded"
+        elif reason == "record_date_before_history":
+            history_status = "before_history"
+            can_backfill = is_past_implemented
+            status_note = (
+                "早于持仓起始日，未计入金额；如当时已持有可补录到账"
+                if can_backfill
+                else "早于持仓起始日，未计入金额"
+            )
+        elif reason == "no_eligible_quantity":
+            history_status = "no_holding"
+        elif amount is not None and is_past_implemented and entitlement is None:
+            history_status = "missing"
+            can_backfill = True
+            status_note = "参考记录，未登记到账；可一键补录实收"
+        elif is_reference and amount is not None:
+            status_note = "按已收录记录估算，仅供参考"
+
         item = {
-            "event_id": event.id,
-            "code": event.code,
-            "stage": version.stage,
-            "plan": version.plan,
-            "record_date": version.record_date.isoformat() if version.record_date else None,
-            "ex_date": version.ex_date.isoformat() if version.ex_date else None,
-            "payment_date": (
-                version.payment_date.isoformat() if version.payment_date else None
-            ),
-            "cash_per_share": _text(Decimal(version.cash_per_share))
-            if version.cash_per_share is not None
-            else None,
+            "event_id": event_id,
+            "code": code,
+            "stage": stage,
+            "plan": ev["plan"],
+            "record_date": record_date.isoformat() if record_date else None,
+            "ex_date": ex_date.isoformat() if ex_date else None,
+            "payment_date": payment_date.isoformat() if payment_date else None,
+            "cash_per_share": _text(cash_per_share) if cash_per_share is not None else None,
             "eligible_quantity": quantity,
             "amount": amount,
             "entitlement_id": entitlement.id if entitlement else None,
@@ -770,16 +961,21 @@ def income_home(session: Session, user_id: int, account_id: str, year: int) -> d
             else None,
             "remaining_amount": _text(remaining) if entitlement else None,
             "reason": reason,
+            "is_reference": is_reference,
+            "known_since": known_since.isoformat() if known_since else None,
+            "history_status": history_status,
+            "can_backfill": can_backfill,
+            "status_note": status_note,
         }
         event_rows.append(item)
 
-        if version.stage in {"approved", "proposed"} and version.payment_date:
-            if version.payment_date.year == year:
-                month = months.get(_month_key(version.payment_date))
+        if stage in {"approved", "proposed"} and payment_date and not is_reference:
+            if payment_date.year == year:
+                month = months.get(_month_key(payment_date))
                 if month and amount:
                     month["proposal"] += Decimal(amount)
                 proposals.append(item)
-        elif version.stage == "implemented" and entitlement:
+        elif stage == "implemented" and entitlement:
             if entitlement.payment_date and entitlement.payment_date.year == year:
                 month = months.get(_month_key(entitlement.payment_date))
                 if month:
@@ -788,9 +984,9 @@ def income_home(session: Session, user_id: int, account_id: str, year: int) -> d
                 unknown.append(item)
 
         dates = [
-            ("record", version.record_date),
-            ("ex", version.ex_date),
-            ("payment", version.payment_date),
+            ("record", record_date),
+            ("ex", ex_date),
+            ("payment", payment_date),
         ]
         for kind, event_date in dates:
             if event_date is None or event_date.year != year:

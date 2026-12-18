@@ -8,6 +8,7 @@ from app.db.models import (
     DividendEventVersion,
     Instrument,
     PortfolioEntry,
+    StockDividend,
     User,
 )
 from app.services.portfolio import POLICY, POLICY_SHA256, create_account
@@ -239,3 +240,144 @@ def test_entitlement_and_receipts(session, monkeypatch) -> None:
     assert len(automatic) == 1
     assert automatic[0]["code"] == "600519"
     assert automatic[0]["net_amount"] == "50.00"
+
+
+def _add_entry(session, user_id: int, account_id: str, code: str, kind: str, day: date, qty: str):
+    session.add(
+        PortfolioEntry(
+            id=str(uuid4()),
+            account_id=account_id,
+            user_id=user_id,
+            request_id=str(uuid4()),
+            request_hash=str(uuid4()).replace("-", "") * 2,
+            code=code,
+            kind=kind,
+            event_date=day,
+            day_order=1,
+            quantity=Decimal(qty),
+            price=Decimal("10"),
+            fees=Decimal("0"),
+            total_cost=Decimal("1000"),
+            history_status="since_date",
+            source="manual",
+            note="",
+            evidence="",
+            account_version=1,
+            created_at=datetime.now(UTC),
+        )
+    )
+    session.flush()
+
+
+def _add_legacy_dividend(
+    session,
+    code: str,
+    *,
+    ex_date: date,
+    report_date: date = date(2025, 12, 31),
+    cash: str = "0.50",
+    progress: str = "实施分配",
+    plan: str = "10派5.00元(含税)",
+) -> StockDividend:
+    row = StockDividend(
+        code=code,
+        ex_date=ex_date,
+        report_date=report_date,
+        progress=progress,
+        fiscal_year=report_date.year,
+        cash_per_share=Decimal(cash),
+        plan=plan,
+        is_special=False,
+        is_one_off=False,
+        source="eastmoney",
+    )
+    session.add(row)
+    session.flush()
+    return row
+
+
+def test_income_home_falls_back_to_stock_dividends_without_entitlements(
+    session, monkeypatch
+) -> None:
+    monkeypatch.setattr(settings, "portfolio_enabled", True)
+    user, account = _account(session)
+    session.add(Instrument(code="601398", name="工商银行", type="stock", exchange="SH"))
+    _add_entry(session, user.id, account.id, "601398", "buy", date(2024, 6, 1), "100")
+    _add_legacy_dividend(session, "601398", ex_date=date(2026, 6, 15))
+    session.commit()
+
+    home = income_home(session, user.id, account.id, 2026)
+    assert home["summary"]["received"] == "0.00"
+    assert home["summary"]["pending"] == "0.00"
+    assert home["entitlements"] == []
+    items = [item for day in home["calendar"] for item in day["items"] if item["code"] == "601398"]
+    assert len(items) == 1
+    assert items[0]["date_type"] == "ex"
+    assert items[0]["is_reference"] is True
+    assert items[0]["eligible_quantity"] == "100.000000"
+    assert items[0]["amount"] == "50.00"
+    assert items[0]["history_status"] == "missing"
+    assert items[0]["can_backfill"] is True
+
+
+def test_income_home_marks_before_history_when_snapshot_is_later(session, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "portfolio_enabled", True)
+    user, account = _account(session)
+    session.add(Instrument(code="600900", name="长江电力", type="stock", exchange="SH"))
+    _add_entry(session, user.id, account.id, "600900", "snapshot", date(2026, 12, 18), "200")
+    _add_legacy_dividend(session, "600900", ex_date=date(2026, 7, 10), cash="0.80")
+    session.commit()
+
+    home = income_home(session, user.id, account.id, 2026)
+    assert home["summary"]["received"] == "0.00"
+    assert home["summary"]["pending"] == "0.00"
+    items = [item for day in home["calendar"] for item in day["items"] if item["code"] == "600900"]
+    assert len(items) == 1
+    assert items[0]["eligible_quantity"] is None
+    assert items[0]["amount"] is None
+    assert items[0]["reason"] == "record_date_before_history"
+    assert items[0]["known_since"] == "2026-12-18"
+    assert items[0]["history_status"] == "before_history"
+    assert items[0]["can_backfill"] is True
+    assert items[0]["status_note"]
+
+
+def test_income_home_prefers_reviewed_event_and_marks_recorded_receipt(
+    session, monkeypatch
+) -> None:
+    monkeypatch.setattr(settings, "portfolio_enabled", True)
+    user, account = _account(session)
+    _event(session, "600519")
+    # Duplicate legacy row with identical report_date and ex_date should be deduplicated.
+    _add_legacy_dividend(session, "600519", ex_date=date(2026, 6, 21), cash="0.50")
+    _add_entry(session, user.id, account.id, "600519", "buy", date(2024, 1, 2), "100")
+    session.commit()
+
+    home = income_home(session, user.id, account.id, 2026)
+    ex_items = [
+        item for day in home["calendar"] for item in day["items"] if item["date_type"] == "ex"
+    ]
+    assert len(ex_items) == 1
+    assert ex_items[0]["is_reference"] is False
+
+    create_receipt(
+        session,
+        user.id,
+        account.id,
+        request_id=str(uuid4()),
+        expected_version=account.version,
+        entitlement_id=None,
+        code="600519",
+        received_date=date(2026, 6, 30),
+        net_amount="50.00",
+        gross_amount="50.00",
+        tax_amount="0",
+    )
+    session.commit()
+    after = income_home(session, user.id, account.id, 2026)
+    ex_after = [
+        item for day in after["calendar"] for item in day["items"] if item["date_type"] == "ex"
+    ]
+    assert len(ex_after) == 1
+    assert ex_after[0]["history_status"] == "recorded"
+    assert ex_after[0]["can_backfill"] is False
