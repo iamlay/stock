@@ -1,0 +1,50 @@
+apps/web/app/(app)/dashboard/page.tsx
+  h_523b24c2ba7179 8,21-27,29-32
+apps/web/app/(app)/etf/page.tsx
+  h_523b24c2ba7179 7,16,18-24,29-31,34,36
+apps/web/app/(app)/layout.tsx
+  h_523b24c2ba7179 1,8,24-26
+apps/web/app/(app)/stocks/page.tsx
+  h_523b24c2ba7179 4,48,58,66
+apps/web/app/(app)/strategies/page.tsx
+  h_523b24c2ba7179 6,29,32-33,36,39
+apps/web/components/market-switcher.tsx
+  h_523b24c2ba7179 1-144
+apps/web/components/portfolio-fee-settings-dialog.tsx
+  h_523b24c2ba7179 43-44,73-74,100-101,114-115,142-143,276,279-285,287-293
+apps/web/components/portfolio-panel.tsx
+  h_523b24c2ba7179 12,32-34,44-45,70-76,146-154,200-241,254-267,275
+apps/web/components/portfolio-position-detail.tsx
+  h_523b24c2ba7179 19,354-355,376-382,385,785-802
+apps/web/components/portfolio-position-form.tsx
+  h_523b24c2ba7179 31,75,85
+apps/web/lib/api.ts
+  h_523b24c2ba7179 29-33,211-213,217-219,253-255,260,262,264
+apps/web/lib/markets.ts
+  h_523b24c2ba7179 1-38
+apps/web/lib/mock.ts
+  h_523b24c2ba7179 10-13,27-29
+apps/web/lib/portfolio-display.ts
+  h_523b24c2ba7179 1,27-28
+apps/web/lib/portfolio-fees.ts
+  h_523b24c2ba7179 1,4,19-20,23-28,46-47,86-91,99-108,182
+apps/web/lib/portfolio-xiji-fallback.ts
+  h_523b24c2ba7179 518,521-529
+apps/web/lib/portfolio.ts
+  h_523b24c2ba7179 13
+apps/web/lib/stocks.ts
+  h_523b24c2ba7179 28-31,156
+apps/web/tests/portfolio-fees.test.ts
+  h_523b24c2ba7179 95-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b6710bdec314eb56d6155020efa8d0aaa41a8160",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
