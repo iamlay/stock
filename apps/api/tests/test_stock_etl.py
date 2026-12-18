@@ -1,8 +1,11 @@
+import urllib.error
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 import etl.cli as etl_cli
+import pytest
+from etl.sources import tencent as tencent_source
 from etl.sources.eastmoney_stock import DividendRecord
 from etl.sources.industry import CompanyIndustry
 from etl.sources.sina_stock import SinaStockRow
@@ -564,7 +567,7 @@ def test_cli_daily_all_orchestrates_post_market_pipeline(session, monkeypatch) -
         "run_stock_alerts",
         lambda s: (
             calls.append("alerts"),
-            {"users": 5, "notifications": 1, "emails": 0},
+            {"users": 5, "notifications": 1, "emails": 0, "pushes": 0},
         )[1],
     )
 
@@ -579,3 +582,165 @@ def test_cli_daily_all_orchestrates_post_market_pipeline(session, monkeypatch) -
         "watchlist_quotes",
         "alerts",
     ]
+
+
+def test_tencent_short_span_uses_single_request_and_skips_501_retries(monkeypatch) -> None:
+    calls: list[tuple[str, date, date]] = []
+    sleeps: list[float] = []
+
+    def fake_ok(endpoint: str, code: str, start: date, end: date, timeout: int):
+        calls.append((endpoint, start, end))
+        return [["2026-12-17", "10", "11", "12", "9", "1000"]]
+
+    monkeypatch.setattr(tencent_source, "_fetch_from_endpoint", fake_ok)
+    monkeypatch.setattr(tencent_source.time, "sleep", sleeps.append)
+
+    series = tencent_source.fetch_daily_tencent("600519", date(2024, 3, 1), date(2026, 12, 17))
+    assert len(series.bars) == 1
+    assert len(calls) == 1
+    assert sleeps == []
+
+    calls.clear()
+
+    def fake_501(endpoint: str, code: str, start: date, end: date, timeout: int):
+        calls.append((endpoint, start, end))
+        raise urllib.error.HTTPError(endpoint, 501, "Not Implemented", {}, None)
+
+    monkeypatch.setattr(tencent_source, "_fetch_from_endpoint", fake_501)
+
+    with pytest.raises(urllib.error.HTTPError) as exc_info:
+        tencent_source.fetch_daily_tencent("600519", date(2024, 3, 1), date(2026, 12, 17))
+    assert exc_info.value.code == 501
+    assert len(calls) == 2
+    assert sleeps == []
+
+
+def test_bars_batch_falls_back_to_eastmoney_and_cools_down_tencent(session, monkeypatch) -> None:
+    codes = ["600001", "600002", "600003", "600004", "600005"]
+    upsert_stock_universe(
+        session, [make_row(code, f"股票{code}", 1000 - i) for i, code in enumerate(codes)]
+    )
+
+    tencent_calls: list[str] = []
+    eastmoney_calls: list[str] = []
+
+    def fail_tencent(code: str, start: date, end: date) -> DailySeries:
+        tencent_calls.append(code)
+        raise urllib.error.HTTPError("https://web.ifzq.gtimg.cn", 501, "Not Implemented", {}, None)
+
+    def ok_eastmoney(code: str, *, beg: str, end: str, retries: int = 1) -> DailySeries:
+        eastmoney_calls.append(code)
+        return DailySeries(
+            code=code,
+            name=code,
+            bars=[DailyBar(date(2026, 12, 17), 10, 11, 9, 10.5, 1000, 0, 0)],
+            source="eastmoney",
+        )
+
+    monkeypatch.setattr("etl.stocks.fetch_daily_tencent", fail_tencent)
+    monkeypatch.setattr("etl.stocks.fetch_daily_eastmoney", ok_eastmoney)
+
+    result = sync_stock_bars_batch(
+        session,
+        codes=codes,
+        delay=0,
+        rate_limit_threshold=3,
+        cooldown_seconds=300,
+    )
+    assert result["updated"] == 5
+    assert result["errors"] == []
+    assert result["aborted_reason"] is None
+    assert result["sources"] == {"eastmoney": 5}
+    # After 3 consecutive 501s, tencent is cooled down and skipped for the last 2 stocks.
+    assert tencent_calls == codes[:3]
+    assert eastmoney_calls == codes
+    saved = session.get(MarketDaily, ("600005", date(2026, 12, 17)))
+    assert saved is not None
+    assert saved.source == "eastmoney"
+
+
+def test_bars_batch_aborts_when_all_sources_rate_limited_and_commits_progress(
+    session, monkeypatch
+) -> None:
+    codes = ["600010", "600011", "600012", "600013", "600014"]
+    upsert_stock_universe(
+        session, [make_row(code, f"股票{code}", 1000 - i) for i, code in enumerate(codes)]
+    )
+
+    def fake_tencent(code: str, start: date, end: date) -> DailySeries:
+        if code == "600010":
+            return DailySeries(
+                code=code,
+                name=code,
+                bars=[DailyBar(date(2026, 12, 17), 10, 11, 9, 10.5, 1000, 0, 0)],
+                source="tencent",
+            )
+        raise urllib.error.HTTPError("https://web.ifzq.gtimg.cn", 501, "Not Implemented", {}, None)
+
+    def fail_eastmoney(code: str, *, beg: str, end: str, retries: int = 1) -> DailySeries:
+        raise RuntimeError(f"eastmoney fetch failed for {code}: HTTP Error 429: Too Many Requests")
+
+    monkeypatch.setattr("etl.stocks.fetch_daily_tencent", fake_tencent)
+    monkeypatch.setattr("etl.stocks.fetch_daily_eastmoney", fail_eastmoney)
+
+    result = sync_stock_bars_batch(
+        session,
+        codes=codes,
+        delay=0,
+        rate_limit_threshold=2,
+        cooldown_seconds=300,
+    )
+    assert result["updated"] == 1
+    assert len(result["errors"]) == 2
+    assert result["aborted_reason"] == "all bar sources are rate-limited / cooling down"
+    assert session.get(MarketDaily, ("600010", date(2026, 12, 17))) is not None
+
+
+def test_cli_stock_bars_returns_nonzero_on_high_error_rate_or_abort(session, monkeypatch) -> None:
+    @contextmanager
+    def fake_session_local():
+        yield session
+
+    monkeypatch.setattr(etl_cli, "SessionLocal", fake_session_local)
+
+    monkeypatch.setattr(
+        etl_cli,
+        "sync_stock_bars_batch",
+        lambda *args, **kwargs: {
+            "selected": 10,
+            "updated": 9,
+            "skipped": 0,
+            "errors": ["600001: timeout"],
+            "sources": {"tencent": 7, "eastmoney": 2},
+            "aborted_reason": None,
+        },
+    )
+    assert etl_cli.main(["stock-bars", "--limit", "10"]) == 0
+
+    monkeypatch.setattr(
+        etl_cli,
+        "sync_stock_bars_batch",
+        lambda *args, **kwargs: {
+            "selected": 10,
+            "updated": 5,
+            "skipped": 0,
+            "errors": ["e1", "e2", "e3", "e4", "e5"],
+            "sources": {"tencent": 5},
+            "aborted_reason": None,
+        },
+    )
+    assert etl_cli.main(["stock-bars", "--limit", "10"]) == 1
+
+    monkeypatch.setattr(
+        etl_cli,
+        "sync_stock_bars_batch",
+        lambda *args, **kwargs: {
+            "selected": 10,
+            "updated": 8,
+            "skipped": 0,
+            "errors": ["e1", "e2"],
+            "sources": {"tencent": 8},
+            "aborted_reason": "all bar sources are rate-limited / cooling down",
+        },
+    )
+    assert etl_cli.main(["stock-bars", "--limit", "10"]) == 1

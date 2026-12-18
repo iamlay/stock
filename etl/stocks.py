@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import time
+import urllib.error
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as clock_time
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.db.models import (
@@ -20,6 +22,12 @@ from app.services.dividend_events import record_source_pages
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from etl.sources.eastmoney import (
+    DailySeries,
+)
+from etl.sources.eastmoney import (
+    fetch_daily as fetch_daily_eastmoney,
+)
 from etl.sources.eastmoney_stock import (
     fetch_dividends,
     fetch_dividends_bulk,
@@ -38,6 +46,13 @@ from etl.sources.tencent import fetch_daily_tencent
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 MARKET_CLOSE = clock_time(15, 0)
 _QUERY_CHUNK_SIZE = 500
+# Only forward-adjusted (qfq) sources are used for stock K-line history so
+# ex-dividend jumps do not distort Bollinger Bands for high-yield stocks.
+ADJUSTED_BAR_SOURCES: tuple[str, ...] = ("tencent", "eastmoney")
+_RATE_LIMIT_STATUS_CODES = frozenset({403, 429, 501})
+_RATE_LIMIT_MARKERS = ("HTTP Error 501", "HTTP Error 429", "HTTP Error 403")
+_SOURCE_RATE_LIMIT_THRESHOLD = 3
+_SOURCE_COOLDOWN_SECONDS = 300.0
 
 
 def _chunked(items: list[str], size: int = _QUERY_CHUNK_SIZE):
@@ -538,17 +553,70 @@ def sync_stock_dividends(
     }
 
 
+class BarFetchError(RuntimeError):
+    """Raised when every configured forward-adjusted K-line source fails."""
+
+    def __init__(self, code: str, failures: dict[str, Exception]) -> None:
+        self.code = code
+        self.failures = failures
+        detail = "; ".join(f"{name}={exc}" for name, exc in failures.items())
+        super().__init__(detail or f"no bar sources available for {code}")
+
+
+def _is_rate_limit_error(exc: Exception) -> bool:
+    if isinstance(exc, urllib.error.HTTPError) and exc.code in _RATE_LIMIT_STATUS_CODES:
+        return True
+    message = str(exc)
+    return any(marker in message for marker in _RATE_LIMIT_MARKERS)
+
+
+def _fetch_adjusted_daily(
+    code: str,
+    start: date,
+    end: date,
+    *,
+    sources: tuple[str, ...] = ADJUSTED_BAR_SOURCES,
+) -> tuple[str, DailySeries, dict[str, Exception]]:
+    failures: dict[str, Exception] = {}
+    for source_name in sources:
+        try:
+            if source_name == "tencent":
+                series = fetch_daily_tencent(code, start, end)
+            elif source_name == "eastmoney":
+                series = fetch_daily_eastmoney(
+                    code,
+                    beg=start.strftime("%Y%m%d"),
+                    end=end.strftime("%Y%m%d"),
+                    retries=1,
+                )
+            else:
+                raise ValueError(f"unsupported bar source: {source_name}")
+            return source_name, series, failures
+        except Exception as exc:  # noqa: BLE001 - fall back to next adjusted source
+            failures[source_name] = exc
+    raise BarFetchError(code, failures)
+
+
 def sync_stock_bars(
     session: Session,
     code: str,
     *,
     days: int = 600,
     commit: bool = True,
+    sources: tuple[str, ...] = ADJUSTED_BAR_SOURCES,
+    stats: dict[str, Any] | None = None,
 ) -> int:
-    """Cache recent daily bars for a stock detail chart."""
+    """Cache recent forward-adjusted daily bars for a stock detail chart."""
     end = date.today()
-    start = end - timedelta(days=days * 2)
-    series = fetch_daily_tencent(code, start, end)
+    # Keep 600 trading days within ~1020 calendar days so Tencent fetches in 1 request.
+    lookback_days = min(days * 2, max(days + 60, round(days * 1.7)))
+    start = end - timedelta(days=lookback_days)
+    used_source, series, failures = _fetch_adjusted_daily(
+        code, start, end, sources=sources
+    )
+    if stats is not None:
+        stats["source"] = used_source
+        stats["failures"] = failures
     bars = series.bars[-days:]
     if not bars:
         if commit:
@@ -577,7 +645,7 @@ def sync_stock_bars(
                 "amount": bar.amount,
                 "amplitude": bar.amplitude,
                 "adj_factor": 1,
-                "source": "tencent",
+                "source": used_source,
             }
         )
         previous = bar.close
@@ -595,8 +663,12 @@ def sync_stock_bars_batch(
     force: bool = False,
     days: int = 600,
     delay: float = 0.2,
+    sources: tuple[str, ...] = ADJUSTED_BAR_SOURCES,
+    max_consecutive_errors: int = 15,
+    rate_limit_threshold: int = _SOURCE_RATE_LIMIT_THRESHOLD,
+    cooldown_seconds: float = _SOURCE_COOLDOWN_SECONDS,
 ) -> dict:
-    """Backfill K-line bars for the highest-yield stocks."""
+    """Backfill K-line bars for the highest-yield stocks with fallback and circuit breaking."""
     target_bars = max(420, round(days * 0.66))
     if codes:
         targets = codes
@@ -614,7 +686,14 @@ def sync_stock_bars_batch(
             ).all()
         )
     if not targets:
-        return {"selected": 0, "updated": 0, "skipped": 0, "errors": []}
+        return {
+            "selected": 0,
+            "updated": 0,
+            "skipped": 0,
+            "errors": [],
+            "sources": {},
+            "aborted_reason": None,
+        }
 
     today = date.today()
     existing = {
@@ -633,6 +712,22 @@ def sync_stock_bars_batch(
     updated = 0
     skipped = 0
     errors: list[str] = []
+    source_counts: dict[str, int] = {}
+    source_streaks: dict[str, int] = {name: 0 for name in sources}
+    source_cooldown_until: dict[str, float] = {}
+    consecutive_errors = 0
+    aborted_reason: str | None = None
+
+    def _record_failures(failures: dict[str, Exception], now_mono: float) -> None:
+        for name, err in failures.items():
+            if _is_rate_limit_error(err):
+                streak = source_streaks.get(name, 0) + 1
+                source_streaks[name] = streak
+                if rate_limit_threshold > 0 and streak >= rate_limit_threshold:
+                    source_cooldown_until[name] = now_mono + cooldown_seconds
+            else:
+                source_streaks[name] = 0
+
     for index, code in enumerate(targets, start=1):
         count, latest = existing.get(code, (0, None))
         if (
@@ -643,12 +738,53 @@ def sync_stock_bars_batch(
         ):
             skipped += 1
             continue
+
+        now_mono = time.monotonic()
+        active_sources = tuple(
+            name for name in sources if source_cooldown_until.get(name, 0.0) <= now_mono
+        )
+        if not active_sources:
+            aborted_reason = "all bar sources are rate-limited / cooling down"
+            break
+
+        call_stats: dict[str, Any] = {}
         try:
-            sync_stock_bars(session, code, days=days, commit=False)
+            sync_stock_bars(
+                session,
+                code,
+                days=days,
+                commit=False,
+                sources=active_sources,
+                stats=call_stats,
+            )
+            _record_failures(call_stats.get("failures") or {}, now_mono)
+            used_source = str(call_stats.get("source") or active_sources[0])
+            source_streaks[used_source] = 0
+            source_counts[used_source] = source_counts.get(used_source, 0) + 1
+            consecutive_errors = 0
             updated += 1
+        except BarFetchError as exc:
+            _record_failures(exc.failures, now_mono)
+            errors.append(f"{code}: {exc}"[:200])
+            consecutive_errors += 1
+            still_available = any(
+                source_cooldown_until.get(name, 0.0) <= now_mono for name in sources
+            )
+            if not still_available:
+                aborted_reason = "all bar sources are rate-limited / cooling down"
+                break
+            if max_consecutive_errors > 0 and consecutive_errors >= max_consecutive_errors:
+                aborted_reason = f"stopped after {consecutive_errors} consecutive failures"
+                break
         except Exception as exc:  # noqa: BLE001 - continue per stock
             errors.append(f"{code}: {exc}"[:200])
-        time.sleep(delay)
+            consecutive_errors += 1
+            if max_consecutive_errors > 0 and consecutive_errors >= max_consecutive_errors:
+                aborted_reason = f"stopped after {consecutive_errors} consecutive failures"
+                break
+
+        if delay > 0:
+            time.sleep(delay)
         if index % 25 == 0:
             session.commit()
     session.commit()
@@ -657,6 +793,8 @@ def sync_stock_bars_batch(
         "updated": updated,
         "skipped": skipped,
         "errors": errors,
+        "sources": source_counts,
+        "aborted_reason": aborted_reason,
     }
 
 

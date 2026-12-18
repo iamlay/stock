@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, timedelta
@@ -10,6 +11,9 @@ from etl.sources.eastmoney import DailyBar, DailySeries
 
 API = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
 FALLBACK_API = "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get"
+RATE_LIMIT_STATUS_CODES = frozenset({403, 429, 501})
+# ~2.9 calendar years (~710 trading days), safely under Tencent's 800-row single response cap.
+SINGLE_REQUEST_MAX_DAYS = 1050
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
@@ -72,18 +76,30 @@ def _fetch_from_endpoint(
     ]
 
 
+def _is_rate_limit_error(exc: Exception) -> bool:
+    return isinstance(exc, urllib.error.HTTPError) and exc.code in RATE_LIMIT_STATUS_CODES
+
+
 def _fetch_chunk(
     code: str, start: date, end: date, timeout: int, *, retries: int = 3
 ) -> list[list[str]]:
     endpoints = (API, FALLBACK_API)
+    blocked_endpoints: set[str] = set()
     last_error: Exception | None = None
     for attempt in range(1, retries + 1):
         ordered = endpoints if attempt % 2 == 1 else tuple(reversed(endpoints))
-        for endpoint in ordered:
+        candidates = [ep for ep in ordered if ep not in blocked_endpoints]
+        if not candidates:
+            break
+        for endpoint in candidates:
             try:
                 return _fetch_from_endpoint(endpoint, code, start, end, timeout)
             except Exception as exc:  # noqa: BLE001 - rotate mirror host & retry
                 last_error = exc
+                if _is_rate_limit_error(exc):
+                    blocked_endpoints.add(endpoint)
+        if len(blocked_endpoints) == len(endpoints):
+            break
         if attempt < retries:
             time.sleep(attempt * 1.5)
     assert last_error is not None
@@ -97,17 +113,22 @@ def fetch_daily_tencent(
     *,
     timeout: int = 30,
 ) -> DailySeries:
-    """Fetch forward-adjusted daily bars from Tencent, chunked by two years.
+    """Fetch forward-adjusted daily bars from Tencent, chunked for long spans.
 
-    Tencent caps a single response near 800 rows, so long histories are paged.
+    Tencent caps a single response near 800 rows, so spans within ~3 years use
+    one request while longer histories are paged by two calendar years.
     """
     rows: dict[str, list[str]] = {}
-    cursor = start
-    while cursor <= end:
-        chunk_end = min(date(cursor.year + 1, 12, 31), end)
-        for row in _fetch_chunk(code, cursor, chunk_end, timeout):
+    if (end - start).days <= SINGLE_REQUEST_MAX_DAYS:
+        for row in _fetch_chunk(code, start, end, timeout):
             rows[row[0]] = row
-        cursor = chunk_end + timedelta(days=1)
+    else:
+        cursor = start
+        while cursor <= end:
+            chunk_end = min(date(cursor.year + 1, 12, 31), end)
+            for row in _fetch_chunk(code, cursor, chunk_end, timeout):
+                rows[row[0]] = row
+            cursor = chunk_end + timedelta(days=1)
 
     series = parse_qfqday(code, code, [rows[key] for key in sorted(rows)])
     return series

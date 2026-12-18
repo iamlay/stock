@@ -362,12 +362,23 @@ def cmd_stock_bars(args: argparse.Namespace) -> int:
             days=args.days,
             delay=args.delay,
         )
+    sources = result.get("sources") or {}
+    source_summary = " ".join(f"{name}={count}" for name, count in sorted(sources.items()))
+    suffix = f" ({source_summary})" if source_summary else ""
     print(
         f"stock bars selected={result['selected']} updated={result['updated']} "
-        f"skipped={result['skipped']} errors={len(result['errors'])}"
+        f"skipped={result['skipped']} errors={len(result['errors'])}{suffix}"
     )
+    aborted_reason = result.get("aborted_reason")
+    if aborted_reason:
+        print(f"  ABORTED {aborted_reason}")
     for error in result["errors"][:10]:
         print(f"  ERROR {error}")
+    if aborted_reason:
+        return 1
+    attempted = result["updated"] + len(result["errors"])
+    if attempted > 0 and len(result["errors"]) / attempted > 0.2:
+        return 1
     return 0
 
 
