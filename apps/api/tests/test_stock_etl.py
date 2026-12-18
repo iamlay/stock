@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 import etl.cli as etl_cli
+import etl.stocks as etl_stocks
 import pytest
 from etl.sources import tencent as tencent_source
 from etl.sources.eastmoney_stock import DividendRecord
@@ -744,3 +745,54 @@ def test_cli_stock_bars_returns_nonzero_on_high_error_rate_or_abort(session, mon
         },
     )
     assert etl_cli.main(["stock-bars", "--limit", "10"]) == 1
+
+
+def test_bars_batch_rolls_back_after_db_error_and_reports_progress(session, monkeypatch) -> None:
+    codes = ["600020", "600021", "600022"]
+    upsert_stock_universe(
+        session, [make_row(code, f"股票{code}", 1000 - i) for i, code in enumerate(codes)]
+    )
+
+    rollbacks = 0
+    real_rollback = session.rollback
+
+    def spy_rollback() -> None:
+        nonlocal rollbacks
+        rollbacks += 1
+        real_rollback()
+
+    monkeypatch.setattr(session, "rollback", spy_rollback)
+
+    real_sync = etl_stocks.sync_stock_bars
+    bar_series = DailySeries(
+        code="600020",
+        name="600020",
+        bars=[DailyBar(date(2026, 12, 17), 10, 11, 9, 10.5, 1000, 0, 0)],
+        source="tencent",
+    )
+    monkeypatch.setattr("etl.stocks.fetch_daily_tencent", lambda code, start, end: bar_series)
+
+    def flaky_sync(sess, code: str, **kwargs) -> int:
+        if code == "600021":
+            raise RuntimeError("SSL error: unexpected eof while reading")
+        return real_sync(sess, code, **kwargs)
+
+    monkeypatch.setattr(etl_stocks, "sync_stock_bars", flaky_sync)
+
+    progress_events: list[dict] = []
+    result = sync_stock_bars_batch(
+        session,
+        codes=codes,
+        delay=0,
+        on_progress=progress_events.append,
+        progress_every=2,
+    )
+    assert result["updated"] == 2
+    assert len(result["errors"]) == 1
+    assert "600021" in result["errors"][0]
+    assert rollbacks == 1
+    assert session.get(MarketDaily, ("600020", date(2026, 12, 17))) is not None
+    assert session.get(MarketDaily, ("600021", date(2026, 12, 17))) is None
+    assert session.get(MarketDaily, ("600022", date(2026, 12, 17))) is not None
+    assert len(progress_events) == 1
+    assert progress_events[0]["index"] == 2

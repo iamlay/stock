@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 import urllib.error
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as clock_time
 from typing import Any
@@ -667,6 +668,8 @@ def sync_stock_bars_batch(
     max_consecutive_errors: int = 15,
     rate_limit_threshold: int = _SOURCE_RATE_LIMIT_THRESHOLD,
     cooldown_seconds: float = _SOURCE_COOLDOWN_SECONDS,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
+    progress_every: int = 25,
 ) -> dict:
     """Backfill K-line bars for the highest-yield stocks with fallback and circuit breaking."""
     target_bars = max(420, round(days * 0.66))
@@ -728,6 +731,7 @@ def sync_stock_bars_batch(
             else:
                 source_streaks[name] = 0
 
+    processed = 0
     for index, code in enumerate(targets, start=1):
         count, latest = existing.get(code, (0, None))
         if (
@@ -749,11 +753,13 @@ def sync_stock_bars_batch(
 
         call_stats: dict[str, Any] = {}
         try:
+            # Commit each stock independently so a transient DB/SSL drop cannot
+            # discard earlier stocks in the same batch or leave a dirty transaction.
             sync_stock_bars(
                 session,
                 code,
                 days=days,
-                commit=False,
+                commit=True,
                 sources=active_sources,
                 stats=call_stats,
             )
@@ -777,17 +783,28 @@ def sync_stock_bars_batch(
                 aborted_reason = f"stopped after {consecutive_errors} consecutive failures"
                 break
         except Exception as exc:  # noqa: BLE001 - continue per stock
+            session.rollback()
             errors.append(f"{code}: {exc}"[:200])
             consecutive_errors += 1
             if max_consecutive_errors > 0 and consecutive_errors >= max_consecutive_errors:
                 aborted_reason = f"stopped after {consecutive_errors} consecutive failures"
                 break
 
+        processed += 1
+        if on_progress is not None and progress_every > 0 and processed % progress_every == 0:
+            on_progress(
+                {
+                    "index": index,
+                    "selected": len(targets),
+                    "updated": updated,
+                    "skipped": skipped,
+                    "errors": len(errors),
+                    "sources": dict(source_counts),
+                }
+            )
+
         if delay > 0:
             time.sleep(delay)
-        if index % 25 == 0:
-            session.commit()
-    session.commit()
     return {
         "selected": len(targets),
         "updated": updated,

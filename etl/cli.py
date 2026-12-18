@@ -351,8 +351,24 @@ def cmd_stock_status(_: argparse.Namespace) -> int:
     return 0
 
 
+def _format_source_summary(sources: dict[str, int] | None) -> str:
+    if not sources:
+        return ""
+    return " (" + " ".join(f"{name}={count}" for name, count in sorted(sources.items())) + ")"
+
+
 def cmd_stock_bars(args: argparse.Namespace) -> int:
     codes = [item.strip() for item in args.codes.split(",") if item.strip()] if args.codes else None
+
+    def _report_progress(info: dict) -> None:
+        suffix = _format_source_summary(info.get("sources"))
+        print(
+            f"stock bars progress {info['index']}/{info['selected']} "
+            f"updated={info['updated']} skipped={info['skipped']} "
+            f"errors={info['errors']}{suffix}",
+            flush=True,
+        )
+
     with SessionLocal() as session:
         result = sync_stock_bars_batch(
             session,
@@ -361,10 +377,9 @@ def cmd_stock_bars(args: argparse.Namespace) -> int:
             force=args.force,
             days=args.days,
             delay=args.delay,
+            on_progress=_report_progress,
         )
-    sources = result.get("sources") or {}
-    source_summary = " ".join(f"{name}={count}" for name, count in sorted(sources.items()))
-    suffix = f" ({source_summary})" if source_summary else ""
+    suffix = _format_source_summary(result.get("sources"))
     print(
         f"stock bars selected={result['selected']} updated={result['updated']} "
         f"skipped={result['skipped']} errors={len(result['errors'])}{suffix}"
