@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { PortfolioPanel } from "@/components/portfolio-panel";
+import { isValidInstrumentCode } from "@/lib/markets";
 
 export const metadata: Metadata = {
   title: "买卖记录",
@@ -16,6 +17,6 @@ export default async function PortfolioTransactionsPage({
   params: Promise<{ code: string }>;
 }) {
   const { code } = await params;
-  if (!/^\d{6}$/.test(code)) notFound();
+  if (!isValidInstrumentCode(code)) notFound();
   return <PortfolioPanel selectedCode={code} initialView="transactions" />;
 }

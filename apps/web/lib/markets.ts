@@ -1,8 +1,15 @@
 export type MarketCode = "CN" | "TW";
 export type CurrencyCode = "CNY" | "TWD";
 
+export const CN_CODE_RE = /^\d{6}$/;
 export const TW_CODE_RE = /^\d{4,6}[A-Z]?\.(?:TW|TWO)$/i;
 export const MARKET_STORAGE_KEY = "stocklab_market";
+
+export function isValidInstrumentCode(code: string | null | undefined): boolean {
+  if (!code) return false;
+  const trimmed = code.trim();
+  return CN_CODE_RE.test(trimmed) || TW_CODE_RE.test(trimmed);
+}
 
 export function parseMarket(raw: string | string[] | null | undefined): MarketCode {
   const val = Array.isArray(raw) ? raw[0] : raw;

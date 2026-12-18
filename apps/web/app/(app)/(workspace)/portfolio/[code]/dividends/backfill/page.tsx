@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { PortfolioDividendBackfill } from "@/components/portfolio-dividend-backfill";
+import { isValidInstrumentCode } from "@/lib/markets";
 
 export const metadata: Metadata = {
   title: "历史分红补录",
@@ -17,6 +18,6 @@ export default async function PortfolioDividendBackfillPage({
   params: Promise<{ code: string }>;
 }) {
   const { code } = await params;
-  if (!/^\d{6}$/.test(code)) notFound();
+  if (!isValidInstrumentCode(code)) notFound();
   return <PortfolioDividendBackfill code={code} />;
 }

@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { DividendArchiveStockSwitcher } from "@/components/dividend-archive-stock-switcher";
 import { DividendArchiveTimeline } from "@/components/dividend-archive-timeline";
 import { StockDcaBacktestSimulator } from "@/components/stock-dca-backtest-simulator";
+import { isValidInstrumentCode } from "@/lib/markets";
 import { fetchStock } from "@/lib/stocks";
 
 export const metadata: Metadata = {
@@ -24,7 +25,7 @@ export default async function DividendArchivePage({
   params: Promise<{ code: string }>;
 }) {
   const { code } = await params;
-  if (!/^\d{6}$/.test(code)) notFound();
+  if (!isValidInstrumentCode(code)) notFound();
   const stock = await fetchStock(code);
   if (!stock) {
     return (

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { PortfolioDividendRecords } from "@/components/portfolio-dividend-records";
+import { isValidInstrumentCode } from "@/lib/markets";
 
 export const metadata: Metadata = {
   title: "到账分红",
@@ -16,6 +17,6 @@ export default async function DividendRecordsPage({
   params: Promise<{ code: string }>;
 }) {
   const { code } = await params;
-  if (!/^\d{6}$/.test(code)) notFound();
+  if (!isValidInstrumentCode(code)) notFound();
   return <PortfolioDividendRecords code={code} />;
 }

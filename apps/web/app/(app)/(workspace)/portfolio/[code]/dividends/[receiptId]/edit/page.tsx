@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { PortfolioDividendAdd } from "@/components/portfolio-dividend-add";
+import { isValidInstrumentCode } from "@/lib/markets";
 
 export const metadata: Metadata = {
   title: "修改到账分红",
@@ -16,6 +17,6 @@ export default async function DividendEditPage({
   params: Promise<{ code: string; receiptId: string }>;
 }) {
   const { code, receiptId } = await params;
-  if (!/^\d{6}$/.test(code) || !/^[0-9a-f-]{36}$/i.test(receiptId)) notFound();
+  if (!isValidInstrumentCode(code) || !/^[0-9a-f-]{36}$/i.test(receiptId)) notFound();
   return <PortfolioDividendAdd code={code} receiptId={receiptId} />;
 }

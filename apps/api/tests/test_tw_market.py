@@ -2,17 +2,20 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 from etl.pipeline import seed_universe, sync_calendar
 from etl.sources.tw_market import TwValuation
 from etl.tw_stocks import refresh_tw_metrics, seed_tw_universe
 from etl.tw_universe import TW_ETF_UNIVERSE, TW_STOCK_UNIVERSE, TW_UNIVERSE
+from pydantic import ValidationError
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.api.v1.etfs import list_etfs
 from app.api.v1.market import market_overview
+from app.api.v1.portfolio import CreateEntry, PositionInput, ReceiptInput
 from app.api.v1.stocks import (
     list_stock_bollinger,
     list_stock_financials,
@@ -20,6 +23,7 @@ from app.api.v1.stocks import (
     list_stocks,
     search_stocks,
 )
+from app.api.v1.watchlist import WatchlistRequest
 from app.db.models import (
     Instrument,
     MarketDaily,
@@ -68,6 +72,55 @@ def test_market_code_validation_and_helpers() -> None:
     assert parse_supported_markets("CN") == ["CN"]
     assert parse_supported_markets("CN, TW, CN, XX") == ["CN", "TW"]
     assert parse_supported_markets("") == ["CN"]
+
+
+def test_portfolio_and_watchlist_schemas_accept_tw_codes() -> None:
+    uid = uuid4()
+    day_str = "2026-12-18"
+    pos = PositionInput(
+        expected_version=1,
+        request_id=uid,
+        code=" 2330.tw ",
+        kind="snapshot",
+        event_date=day_str,
+        quantity="1000",
+        cost="1000000",
+        basis="weighted",
+    )
+    assert pos.code == "2330.TW"
+    entry = CreateEntry(
+        expected_version=1,
+        request_id=uid,
+        code="00687B.TWO",
+        kind="buy",
+        event_date=day_str,
+        day_order=1,
+        quantity="1000",
+        price="30",
+        history_status="since_date",
+    )
+    assert entry.code == "00687B.TWO"
+    receipt = ReceiptInput(
+        expected_version=1,
+        request_id=uid,
+        code="00878.TW",
+        received_date=day_str,
+        net_amount="500",
+    )
+    assert receipt.code == "00878.TW"
+    assert WatchlistRequest(code="00687B.TWO").code == "00687B.TWO"
+
+    with pytest.raises(ValidationError):
+        PositionInput(
+            expected_version=1,
+            request_id=uid,
+            code="AAPL.US",
+            kind="snapshot",
+            event_date=day_str,
+            quantity="10",
+            cost="1000",
+            basis="weighted",
+        )
 
 
 def test_tw_universe_integrity() -> None:

@@ -13,12 +13,13 @@ from app.db import get_session
 from app.db.models import Instrument, User, WatchlistItem
 from app.security import get_current_user
 from app.services.entitlements import ensure_watchlist_slot
+from app.services.markets import INSTRUMENT_CODE_PATTERN
 
 router = APIRouter(prefix="/watchlist", tags=["watchlist"])
 
 
 class WatchlistRequest(BaseModel):
-    code: str = Field(pattern=r"^[0-9]{6}$")
+    code: str = Field(pattern=INSTRUMENT_CODE_PATTERN)
 
 
 class WatchlistAddResponse(BaseModel):

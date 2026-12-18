@@ -10,7 +10,15 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictBool,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -18,6 +26,7 @@ from sqlalchemy.orm import Session
 from app.db import get_session
 from app.db.models import PortfolioAccount, User
 from app.security import get_current_user
+from app.services.markets import INSTRUMENT_CODE_PATTERN
 from app.services.portfolio import (
     POLICY,
     POLICY_SHA256,
@@ -289,11 +298,20 @@ class AcceptLedger(BaseModel):
     consent: Consent
 
 
+def _normalize_code(value: object) -> object:
+    return value.strip().upper() if isinstance(value, str) else value
+
+
+InstrumentCode = Annotated[
+    str, BeforeValidator(_normalize_code), Field(pattern=INSTRUMENT_CODE_PATTERN)
+]
+
+
 class CreateEntry(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_version: Annotated[int, Field(strict=True, ge=1)]
     request_id: UUID
-    code: Annotated[str, Field(pattern=r"^[0-9]{6}$")]
+    code: InstrumentCode
     kind: Literal["opening", "buy", "sell", "adjustment", "reversal", "bonus", "reinvest"]
     event_date: date
     day_order: Annotated[int, Field(strict=True, ge=1, le=1000000)]
@@ -357,7 +375,7 @@ class ReceiptInput(BaseModel):
     expected_version: Annotated[int, Field(strict=True, ge=1)]
     request_id: UUID
     entitlement_id: Annotated[str | None, Field(max_length=36)] = None
-    code: Annotated[str, Field(pattern=r"^[0-9]{6}$")]
+    code: InstrumentCode
     quantity: Annotated[str | None, Field(max_length=19)] = None
     cash_per_share: Annotated[str | None, Field(max_length=19)] = None
     received_date: date
@@ -530,7 +548,7 @@ class PositionInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_version: Annotated[int, Field(strict=True, ge=1)]
     request_id: UUID
-    code: Annotated[str, Field(pattern=r"^[0-9]{6}$")]
+    code: InstrumentCode
     kind: Literal[
         "snapshot",
         "buy",
