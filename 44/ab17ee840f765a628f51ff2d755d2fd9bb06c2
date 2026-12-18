@@ -1,0 +1,18 @@
+apps/api/tests/test_tw_market.py
+  h_523b24c2ba7179 8,110-112,157-164,214-216
+etl/sources/tw_market.py
+  h_523b24c2ba7179 23-24,364-410
+etl/tw_stocks.py
+  h_523b24c2ba7179 5,32,34,39,376,378,391-402,470-479
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "44ab17ee840f765a628f51ff2d755d2fd9bb06c2",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
