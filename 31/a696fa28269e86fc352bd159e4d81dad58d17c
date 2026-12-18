@@ -1,0 +1,18 @@
+apps/api/tests/test_tw_market.py
+  h_523b24c2ba7179 10,78
+etl/pipeline.py
+  h_523b24c2ba7179 98-101
+etl/tw_stocks.py
+  h_523b24c2ba7179 99-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "31a696fa28269e86fc352bd159e4d81dad58d17c",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
