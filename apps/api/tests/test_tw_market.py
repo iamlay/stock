@@ -13,7 +13,13 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.etfs import list_etfs
 from app.api.v1.market import market_overview
-from app.api.v1.stocks import list_stocks
+from app.api.v1.stocks import (
+    list_stock_bollinger,
+    list_stock_financials,
+    list_stock_grid,
+    list_stocks,
+    search_stocks,
+)
 from app.db.models import (
     Instrument,
     MarketDaily,
@@ -214,6 +220,38 @@ def test_tw_etf_and_stock_api_market_isolation(
     assert tw_stocks.items[0].pe_ttm == 21.27
     assert tw_stocks.items[0].pb == 7.75
     assert tw_stocks.items[0].market_cap == 255000.0
+
+    # Search, grid, bollinger, and financials respect market isolation
+    assert search_stocks(session, q="2330", limit=10) == []
+    assert [s.code for s in search_stocks(session, q="2330", limit=10, market="TW")] == ["2330.TW"]
+    assert (
+        list_stock_grid(
+            session, None, q=None, industry=None, min_yield=None, page=1, page_size=20
+        ).total
+        == 0
+    )
+    tw_grid = list_stock_grid(
+        session, None, q=None, industry=None, min_yield=None, market="TW", page=1, page_size=20
+    )
+    assert [item.code for item in tw_grid.items] == ["2330.TW"]
+    assert (
+        list_stock_bollinger(session, None, q=None, industry=None, page=1, page_size=20).total == 0
+    )
+    assert (
+        list_stock_bollinger(
+            session, None, q=None, industry=None, market="TW", page=1, page_size=20
+        ).total
+        == 0
+    )
+    assert (
+        list_stock_financials(session, None, q=None, industry=None, page=1, page_size=20).total == 0
+    )
+    assert (
+        list_stock_financials(
+            session, None, q=None, industry=None, market="TW", page=1, page_size=20
+        ).total
+        == 0
+    )
 
 
 def test_portfolio_single_currency_guard_and_tw_fees(session: Session) -> None:

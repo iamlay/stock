@@ -5,6 +5,7 @@ import { StockSearchBox } from "@/components/stock-search-box";
 import { MemberGate } from "@/components/member-gate";
 import { getServerToken } from "@/lib/server-auth";
 import { GRID_YIELDS } from "@/lib/grid";
+import { parseMarket, withMarketHref } from "@/lib/markets";
 import { fetchStockGrid, type StockGrid } from "@/lib/stocks";
 
 export const metadata: Metadata = { title: "股息网格" };
@@ -69,6 +70,7 @@ export default async function StockGridPage({
   const industry = one(params.industry);
   const minYieldRaw = one(params.min_yield);
   const minYield = minYieldRaw ? Number(minYieldRaw) : 0.01;
+  const market = parseMarket(params.market);
   const page = Math.max(1, Number(one(params.page)) || 1);
 
   const data = await fetchStockGrid(
@@ -76,6 +78,7 @@ export default async function StockGridPage({
       q: q || undefined,
       industry: industry || undefined,
       min_yield: Number.isFinite(minYield) ? minYield : 0.01,
+      market,
       page,
       page_size: PAGE_SIZE,
     },
@@ -87,6 +90,7 @@ export default async function StockGridPage({
 
   function pageHref(target: number): string {
     const search = new URLSearchParams();
+    if (market !== "CN") search.set("market", market);
     if (q) search.set("q", q);
     if (industry) search.set("industry", industry);
     if (minYieldRaw) search.set("min_yield", minYieldRaw);
@@ -111,7 +115,7 @@ export default async function StockGridPage({
           </p>
         </div>
         <div className="hidden flex-col items-end gap-2 md:flex">
-          <StockSearchBox />
+          <StockSearchBox market={market} />
           <div className="text-right text-xs text-muted">
             <p className="tnum">共 {total.toLocaleString("zh-CN")} 只</p>
             <p>目标价 = 每股现金分红 / 目标股息率</p>
@@ -124,6 +128,7 @@ export default async function StockGridPage({
         action="/stocks/grid"
         className="card grid w-full min-w-0 grid-cols-2 items-end gap-3 p-4 text-xs sm:flex sm:flex-wrap"
       >
+        {market !== "CN" ? <input type="hidden" name="market" value={market} /> : null}
         <label className="col-span-2 flex min-w-0 flex-col gap-1 sm:col-auto">
           <span className="text-muted">搜索</span>
           <input
@@ -161,7 +166,7 @@ export default async function StockGridPage({
           >
             筛选
           </button>
-          <Link href="/stocks/grid" className="text-jade-deep hover:underline">
+          <Link href={withMarketHref("/stocks/grid", market)} className="text-jade-deep hover:underline">
             重置
           </Link>
         </div>

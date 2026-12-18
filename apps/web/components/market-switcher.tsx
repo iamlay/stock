@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import {
+  isMarketListPathname,
   isWorkspacePathname,
   MARKET_STORAGE_KEY,
   marketLabel,
@@ -39,13 +40,18 @@ export function MarketSwitcher() {
       const saved = window.localStorage.getItem(MARKET_STORAGE_KEY);
       if (saved === "TW" && !hidden) {
         setMarket("TW");
+        if (isMarketListPathname(pathname)) {
+          const params = new URLSearchParams(searchParams.toString());
+          params.set("market", "TW");
+          router.replace(`${pathname}?${params.toString()}`);
+        }
       } else {
         setMarket("CN");
       }
     } catch {
       setMarket("CN");
     }
-  }, [searchParams, hidden]);
+  }, [pathname, router, searchParams, hidden]);
 
   useEffect(() => {
     function onDocClick(event: MouseEvent) {

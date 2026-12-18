@@ -4,6 +4,7 @@ import Link from "next/link";
 import { StockSearchBox } from "@/components/stock-search-box";
 import { MemberGate } from "@/components/member-gate";
 import { getServerToken } from "@/lib/server-auth";
+import { parseMarket, withMarketHref } from "@/lib/markets";
 import { fetchStockBollinger, type StockBand, type StockBollinger } from "@/lib/stocks";
 
 export const metadata: Metadata = { title: "股息布林" };
@@ -99,12 +100,14 @@ export default async function StockBollingerPage({
   const params = await searchParams;
   const q = one(params.q);
   const industry = one(params.industry);
+  const market = parseMarket(params.market);
   const page = Math.max(1, Number(one(params.page)) || 1);
 
   const data = await fetchStockBollinger(
     {
       q: q || undefined,
       industry: industry || undefined,
+      market,
       page,
       page_size: PAGE_SIZE,
     },
@@ -115,6 +118,7 @@ export default async function StockBollingerPage({
 
   function pageHref(target: number): string {
     const search = new URLSearchParams();
+    if (market !== "CN") search.set("market", market);
     if (q) search.set("q", q);
     if (industry) search.set("industry", industry);
     search.set("page", String(target));
@@ -138,7 +142,7 @@ export default async function StockBollingerPage({
           </p>
         </div>
         <div className="hidden flex-col items-end gap-2 md:flex">
-          <StockSearchBox />
+          <StockSearchBox market={market} />
           <div className="text-right text-xs text-muted">
             <p className="tnum">共 {total.toLocaleString("zh-CN")} 只</p>
             <p>20 周期 · 2 倍标准差</p>
@@ -151,6 +155,7 @@ export default async function StockBollingerPage({
         action="/stocks/bollinger"
         className="card grid w-full min-w-0 grid-cols-2 items-end gap-3 p-4 text-xs sm:flex sm:flex-wrap"
       >
+        {market !== "CN" ? <input type="hidden" name="market" value={market} /> : null}
         <label className="col-span-2 flex min-w-0 flex-col gap-1 sm:col-auto">
           <span className="text-muted">搜索</span>
           <input
@@ -176,7 +181,7 @@ export default async function StockBollingerPage({
           >
             筛选
           </button>
-          <Link href="/stocks/bollinger" className="text-jade-deep hover:underline">
+          <Link href={withMarketHref("/stocks/bollinger", market)} className="text-jade-deep hover:underline">
             重置
           </Link>
         </div>

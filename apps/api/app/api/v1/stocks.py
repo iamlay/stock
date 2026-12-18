@@ -458,16 +458,20 @@ def search_stocks(
     session: Annotated[Session, Depends(get_session)],
     q: str = Query(..., min_length=1, max_length=32),
     limit: int = Query(10, ge=1, le=20),
+    market: Literal["CN", "TW", "ALL"] = "CN",
 ) -> list[StockOut]:
     pattern = f"%{q.strip()}%"
+    conditions = [
+        Instrument.type == "stock",
+        StockProfile.status == "active",
+        StockMetric.price.is_not(None),
+        or_(Instrument.code.ilike(pattern), Instrument.name.ilike(pattern)),
+    ]
+    if market != "ALL":
+        conditions.append(Instrument.market == market)
     rows = session.execute(
         _base_query()
-        .where(
-            Instrument.type == "stock",
-            StockProfile.status == "active",
-            StockMetric.price.is_not(None),
-            or_(Instrument.code.ilike(pattern), Instrument.name.ilike(pattern)),
-        )
+        .where(*conditions)
         .order_by(StockMetric.market_cap.desc())
         .limit(limit)
     ).all()
@@ -491,6 +495,7 @@ def list_stock_grid(
     q: str | None = Query(None, max_length=32),
     industry: str | None = Query(None, max_length=32),
     min_yield: float | None = Query(None, ge=0, le=100),
+    market: Literal["CN", "TW", "ALL"] = "CN",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ) -> StockGridList:
@@ -500,6 +505,7 @@ def list_stock_grid(
             industry=industry,
             min_yield=min_yield,
             include_st=False,
+            market=market,
         ),
         StockMetric.price > 0,
         StockMetric.dividend_yield_ttm.is_not(None),
@@ -572,6 +578,7 @@ def list_stock_bollinger(
     _: Annotated[None, Depends(require_member_or_apple_guest)],
     q: str | None = Query(None, max_length=32),
     industry: str | None = Query(None, max_length=32),
+    market: Literal["CN", "TW", "ALL"] = "CN",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ) -> StockBollingerList:
@@ -588,6 +595,7 @@ def list_stock_bollinger(
             industry=industry,
             min_yield=None,
             include_st=False,
+            market=market,
         ),
         Instrument.code.in_(bar_codes),
     ]
@@ -667,6 +675,7 @@ def list_stock_financials(
     _: Annotated[None, Depends(require_member_or_apple_guest)],
     q: str | None = Query(None, max_length=32),
     industry: str | None = Query(None, max_length=32),
+    market: Literal["CN", "TW", "ALL"] = "CN",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ) -> StockFinancialList:
@@ -678,6 +687,7 @@ def list_stock_financials(
                 industry=industry,
                 min_yield=None,
                 include_st=False,
+                market=market,
             ),
             Instrument.code.in_(select(StockFinancial.code).distinct()),
         )

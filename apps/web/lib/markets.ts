@@ -30,6 +30,33 @@ export function marketLabel(market: MarketCode): string {
   return market === "TW" ? "台股" : "A股";
 }
 
+export function withMarketHref(href: string, market: MarketCode): string {
+  if (market !== "TW") return href;
+  const [base, query = ""] = href.split("?", 2);
+  const params = new URLSearchParams(query);
+  params.set("market", "TW");
+  return `${base}?${params.toString()}`;
+}
+
+export function isMarketListPathname(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  if (
+    [
+      "/dashboard",
+      "/etf",
+      "/stocks",
+      "/stocks/industry",
+      "/stocks/grid",
+      "/stocks/bollinger",
+      "/stocks/financial",
+      "/strategies",
+    ].includes(pathname)
+  ) {
+    return true;
+  }
+  return pathname.startsWith("/stocks/industry/");
+}
+
 export function isWorkspacePathname(pathname: string | null | undefined): boolean {
   if (!pathname) return false;
   return ["/watchlist", "/portfolio", "/income", "/notifications", "/account", "/admin"].some(

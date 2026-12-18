@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { fetchIndustries } from "@/lib/api";
+import { parseMarket, withMarketHref } from "@/lib/markets";
 
 export const metadata: Metadata = {
   title: "申万一级行业",
@@ -10,10 +11,16 @@ export const metadata: Metadata = {
   alternates: { canonical: "https://stock.iamlay.com/stocks/industry" },
 };
 
-export const revalidate = 1800;
+export const dynamic = "force-dynamic";
 
-export default async function StockIndustryIndexPage() {
-  const industries = (await fetchIndustries()) ?? [];
+export default async function StockIndustryIndexPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const market = parseMarket(params.market);
+  const industries = (await fetchIndustries(undefined, market)) ?? [];
   const sorted = [...industries].sort((a, b) => b.count - a.count);
 
   return (
@@ -22,9 +29,13 @@ export default async function StockIndustryIndexPage() {
         <p className="text-xs font-medium uppercase tracking-[0.18em] text-jade">
           Industries
         </p>
-        <h1 className="mt-1 font-serif text-3xl text-ink">申万一级行业</h1>
+        <h1 className="mt-1 font-serif text-3xl text-ink">
+          {market === "TW" ? "台股精选类股" : "申万一级行业"}
+        </h1>
         <p className="mt-1 text-sm text-muted">
-          按行业浏览 A 股 · 行业涨跌为个股等权 · 数据来自申万一级分类
+          {market === "TW"
+            ? "按类股浏览台股精选标的 · 涨跌为个股等权"
+            : "按行业浏览 A 股 · 行业涨跌为个股等权 · 数据来自申万一级分类"}
         </p>
       </div>
 
@@ -37,7 +48,7 @@ export default async function StockIndustryIndexPage() {
           {sorted.map((industry) => (
             <Link
               key={industry.name}
-              href={`/stocks/industry/${encodeURIComponent(industry.name)}`}
+              href={withMarketHref(`/stocks/industry/${encodeURIComponent(industry.name)}`, market)}
               className="card flex items-center justify-between p-4 hover:border-jade/50"
             >
               <div>

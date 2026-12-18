@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { withMarketHref, type MarketCode } from "@/lib/markets";
 import { searchStocks, type Stock } from "@/lib/stocks";
 
-export function StockSearchBox() {
+export function StockSearchBox({ market = "CN" }: { market?: MarketCode }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<Stock[]>([]);
@@ -21,7 +22,7 @@ export function StockSearchBox() {
     }
     setLoading(true);
     const timer = window.setTimeout(() => {
-      searchStocks(query)
+      searchStocks(query, market)
         .then((result) => {
           setItems(result);
           setOpen(true);
@@ -29,7 +30,7 @@ export function StockSearchBox() {
         .finally(() => setLoading(false));
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [query]);
+  }, [query, market]);
 
   useEffect(() => {
     function onClick(event: MouseEvent) {
@@ -44,7 +45,7 @@ export function StockSearchBox() {
   function submit() {
     if (!query.trim()) return;
     setOpen(false);
-    router.push(`/stocks?q=${encodeURIComponent(query.trim())}`);
+    router.push(withMarketHref(`/stocks?q=${encodeURIComponent(query.trim())}`, market));
   }
 
   return (

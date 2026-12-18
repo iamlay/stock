@@ -1,3 +1,5 @@
+import { isTaiwanCode, type MarketCode } from "@/lib/markets";
+
 const API_BASE =
   process.env.API_BASE_URL ??
   process.env.NEXT_PUBLIC_API_BASE_URL ??
@@ -228,6 +230,7 @@ export async function fetchClientStockGrid(
 ): Promise<StockGrid | null> {
   try {
     const search = new URLSearchParams({ q: code, page_size: "1" });
+    if (isTaiwanCode(code)) search.set("market", "TW");
     const response = await fetch(
       `${PUBLIC_API_BASE}/api/v1/stocks/grid?${search.toString()}`,
       {
@@ -245,7 +248,7 @@ export async function fetchClientStockGrid(
 }
 
 export async function fetchStockBollinger(
-  params: { q?: string; industry?: string; page?: number; page_size?: number } = {},
+  params: { q?: string; industry?: string; market?: MarketCode; page?: number; page_size?: number } = {},
   token?: string | null,
 ): Promise<StockBollingerList | null> {
   try {
@@ -274,6 +277,7 @@ export async function fetchStockGrid(
     q?: string;
     industry?: string;
     min_yield?: number;
+    market?: MarketCode;
     page?: number;
     page_size?: number;
   } = {},
@@ -300,7 +304,8 @@ export async function fetchStockGrid(
   }
 }
 
-export async function fetchStockFinancials(  params: { q?: string; industry?: string; page?: number; page_size?: number } = {},
+export async function fetchStockFinancials(
+  params: { q?: string; industry?: string; market?: MarketCode; page?: number; page_size?: number } = {},
   token?: string | null,
 ): Promise<StockFinancialList | null> {
   try {
@@ -324,11 +329,14 @@ export async function fetchStockFinancials(  params: { q?: string; industry?: st
   }
 }
 
-export async function searchStocks(query: string): Promise<Stock[]> {  const text = query.trim();
+export async function searchStocks(query: string, market: MarketCode = "CN"): Promise<Stock[]> {
+  const text = query.trim();
   if (!text) return [];
   try {
+    const search = new URLSearchParams({ q: text });
+    if (market !== "CN") search.set("market", market);
     const response = await fetch(
-      `${PUBLIC_API_BASE}/api/v1/stocks/search?q=${encodeURIComponent(text)}`,
+      `${PUBLIC_API_BASE}/api/v1/stocks/search?${search.toString()}`,
       { signal: AbortSignal.timeout(5000) },
     );
     if (!response.ok) return [];

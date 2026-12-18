@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { StockCard, SustainBadge } from "@/components/stock-card";
+import { parseMarket, withMarketHref } from "@/lib/markets";
 import { fetchStocks } from "@/lib/stocks";
 import { fmtPct, trendClass } from "@/lib/format";
 
@@ -11,7 +12,7 @@ const PAGE_SIZE = 20;
 
 type PageProps = {
   params: Promise<{ industry: string }>;
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string; market?: string }>;
 };
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -46,10 +47,13 @@ export default async function StockIndustryPage({
   const raw = (await params).industry;
   const industry = decodeURIComponent(raw);
   if (!industry || industry.length > 32) notFound();
-  const page = Math.max(1, Number((await searchParams).page) || 1);
+  const sp = await searchParams;
+  const page = Math.max(1, Number(sp.page) || 1);
+  const market = parseMarket(sp.market);
 
   const data = await fetchStocks({
     industry,
+    market,
     sort: "dividend_yield_ttm",
     order: "desc",
     page,
@@ -83,9 +87,11 @@ export default async function StockIndustryPage({
   };
 
   function pageHref(target: number): string {
-    return target > 1
-      ? `/stocks/industry/${encodeURIComponent(industry)}?page=${target}`
-      : `/stocks/industry/${encodeURIComponent(industry)}`;
+    const base =
+      target > 1
+        ? `/stocks/industry/${encodeURIComponent(industry)}?page=${target}`
+        : `/stocks/industry/${encodeURIComponent(industry)}`;
+    return withMarketHref(base, market);
   }
 
   return (

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { StockSearchBox } from "@/components/stock-search-box";
 import { MemberGate } from "@/components/member-gate";
 import { getServerToken } from "@/lib/server-auth";
+import { parseMarket, withMarketHref } from "@/lib/markets";
 import {
   fetchStockFinancials,
   type AnnualFinancial,
@@ -113,12 +114,14 @@ export default async function StockFinancialPage({
   const params = await searchParams;
   const q = one(params.q);
   const industry = one(params.industry);
+  const market = parseMarket(params.market);
   const page = Math.max(1, Number(one(params.page)) || 1);
 
   const data = await fetchStockFinancials(
     {
       q: q || undefined,
       industry: industry || undefined,
+      market,
       page,
       page_size: PAGE_SIZE,
     },
@@ -129,6 +132,7 @@ export default async function StockFinancialPage({
 
   function pageHref(target: number): string {
     const search = new URLSearchParams();
+    if (market !== "CN") search.set("market", market);
     if (q) search.set("q", q);
     if (industry) search.set("industry", industry);
     search.set("page", String(target));
@@ -152,7 +156,7 @@ export default async function StockFinancialPage({
           </p>
         </div>
         <div className="hidden flex-col items-end gap-2 md:flex">
-          <StockSearchBox />
+          <StockSearchBox market={market} />
           <div className="text-right text-xs text-muted">
             <p className="tnum">共 {total.toLocaleString("zh-CN")} 只</p>
             <p>净利润单位：亿元</p>
@@ -165,6 +169,7 @@ export default async function StockFinancialPage({
         action="/stocks/financial"
         className="card grid w-full min-w-0 grid-cols-2 items-end gap-3 p-4 text-xs sm:flex sm:flex-wrap"
       >
+        {market !== "CN" ? <input type="hidden" name="market" value={market} /> : null}
         <label className="col-span-2 flex min-w-0 flex-col gap-1 sm:col-auto">
           <span className="text-muted">搜索</span>
           <input
@@ -190,7 +195,7 @@ export default async function StockFinancialPage({
           >
             筛选
           </button>
-          <Link href="/stocks/financial" className="text-jade-deep hover:underline">
+          <Link href={withMarketHref("/stocks/financial", market)} className="text-jade-deep hover:underline">
             重置
           </Link>
         </div>
@@ -203,8 +208,16 @@ export default async function StockFinancialPage({
           </div>
         ) : data.items.length === 0 ? (
           <div className="p-8 text-center text-sm text-muted">
-            暂无财务数据。先在 API 环境执行：
-            <code className="mx-1 rounded bg-black/5 px-1">python -m etl.cli stock-financials --limit 500</code>
+            {market === "TW" ? (
+              "台股季报与年报数据暂未接入，后续版本将陆续补齐。"
+            ) : (
+              <>
+                暂无财务数据。先在 API 环境执行：
+                <code className="mx-1 rounded bg-black/5 px-1">
+                  python -m etl.cli stock-financials --limit 500
+                </code>
+              </>
+            )}
           </div>
         ) : (
           <>

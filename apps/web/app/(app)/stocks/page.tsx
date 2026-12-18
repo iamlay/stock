@@ -91,7 +91,7 @@ export default async function StocksPage({
           </p>
         </div>
         <div className="hidden flex-col items-end gap-2 md:flex">
-          <StockSearchBox />
+          <StockSearchBox market={market} />
           <div className="text-right text-xs text-muted">
             <p className="tnum">共 {total.toLocaleString("zh-CN")} 只</p>
             <p>股息率 = 近 12 个月现金分红 / 不复权最新价</p>
