@@ -78,6 +78,8 @@ class Settings(BaseSettings):
     ezfpy_key: str = ""
     ezfpy_notify_url: str = ""
     ezfpy_return_url: str = ""
+    supported_markets: str = "CN"
+    finmind_token: str = ""
 
     @property
     def from_address(self) -> str:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
@@ -14,9 +14,9 @@ from app.services.market_pulse import MarketPulse, get_market_pulse
 from app.services.ttl_cache import TTLCache, should_cache_session
 
 router = APIRouter(prefix="/market", tags=["market"])
-_INDUSTRIES_CACHE: TTLCache[tuple[bool, str], IndustryList] = TTLCache(
+_INDUSTRIES_CACHE: TTLCache[tuple[str, bool, str], IndustryList] = TTLCache(
     ttl_seconds=300,
-    max_entries=8,
+    max_entries=16,
 )
 
 
@@ -85,8 +85,9 @@ def _overview(summaries: list[EtfSummary]) -> MarketOverview:
 @router.get("/overview", response_model=MarketOverview, summary="重点 ETF 市场概览")
 def market_overview(
     session: Annotated[Session, Depends(get_session)],
+    market: Annotated[Literal["CN", "TW", "ALL"], Query(description="市场过滤")] = "CN",
 ) -> MarketOverview:
-    return _overview(_summaries(session))
+    return _overview(_summaries(session, market=market))
 
 
 @router.get("/pulse", response_model=MarketPulse, summary="实时金价与核心大盘指数行情")
@@ -112,6 +113,7 @@ def _load_market_industries(
     session: Session,
     include_st: bool,
     weight: Literal["equal", "cap"],
+    market: str = "CN",
 ) -> IndustryList:
     conditions = [
         Instrument.type == "stock",
@@ -120,6 +122,8 @@ def _load_market_industries(
         StockMetric.price.is_not(None),
         StockMetric.change_pct.is_not(None),
     ]
+    if market != "ALL":
+        conditions.append(Instrument.market == market)
     if not include_st:
         conditions.append(StockProfile.is_st.is_(False))
 
@@ -156,25 +160,27 @@ def _load_market_industries(
         for row in rows
     ]
     items.sort(key=lambda item: item.change_pct, reverse=True)
+    prefix = "台股精选类股" if market == "TW" else "申万一级行业"
     return IndustryList(
         items=items,
         total=len(items),
         note=(
-            "申万一级行业，个股等权涨跌"
+            f"{prefix}，个股等权涨跌"
             if weight == "equal"
-            else "申万一级行业，市值加权涨跌"
+            else f"{prefix}，市值加权涨跌"
         ),
     )
 
 
-@router.get("/industries", response_model=IndustryList, summary="申万一级行业涨跌")
+@router.get("/industries", response_model=IndustryList, summary="行业板块涨跌")
 def market_industries(
     session: Annotated[Session, Depends(get_session)],
     include_st: bool = False,
     weight: Literal["equal", "cap"] = "equal",
+    market: Annotated[Literal["CN", "TW", "ALL"], Query(description="市场过滤")] = "CN",
 ) -> IndustryList:
     return _INDUSTRIES_CACHE.get_or_load(
-        (include_st, weight),
-        lambda: _load_market_industries(session, include_st, weight),
+        (market, include_st, weight),
+        lambda: _load_market_industries(session, include_st, weight, market=market),
         enabled=should_cache_session(session),
     )

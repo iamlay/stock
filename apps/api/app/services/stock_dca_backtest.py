@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import Instrument, MarketDaily, StockDividend
+from app.services.markets import is_a_share_market
 
 
 def _year_before(day: date, years: int) -> date:
@@ -268,7 +269,7 @@ def run_stock_dca_backtest(
             or instrument.listed_on < min(price_map) - timedelta(days=60)
         )
     )
-    if need_remote:
+    if need_remote and is_a_share_market(instrument.market):
         remote_bars = _fetch_tencent_unadjusted_bars(code, requested_start, date.today())
         for d, c in remote_bars:
             price_map.setdefault(d, c)

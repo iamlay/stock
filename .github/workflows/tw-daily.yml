@@ -1,0 +1,53 @@
+name: Taiwan Market Daily
+
+on:
+  schedule:
+    # Mon-Fri 15:00 & 18:30 Asia/Taipei (UTC+8, no DST)
+    - cron: "0 7 * * 1-5"
+    - cron: "30 10 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Lookback days for bars (ignored when start is provided)"
+        default: "14"
+      start:
+        description: "Optional backfill start date (YYYY-MM-DD, e.g. 2020-01-01)"
+        default: ""
+      codes:
+        description: "Optional comma-separated codes (e.g. 00878.TW,00687B.TWO)"
+        default: ""
+
+concurrency:
+  group: tw-daily
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install API package
+        run: pip install -e apps/api
+
+      - name: Run migrations
+        env:
+          STOCKLAB_DATABASE_URL: ${{ secrets.STOCKLAB_DATABASE_URL }}
+        run: alembic -c apps/api/alembic.ini upgrade head
+
+      - name: Sync Taiwan EOD bars, dividends and metrics
+        env:
+          STOCKLAB_DATABASE_URL: ${{ secrets.STOCKLAB_DATABASE_URL }}
+          STOCKLAB_FINMIND_TOKEN: ${{ secrets.STOCKLAB_FINMIND_TOKEN }}
+        run: |
+          if [ -n "${{ inputs.start }}" ]; then
+            python -m etl.cli tw-sync-all --start "${{ inputs.start }}" --codes "${{ inputs.codes }}" --delay 0.4
+          else
+            python -m etl.cli tw-sync-all --days "${{ inputs.days || '14' }}" --codes "${{ inputs.codes }}" --delay 0.4
+          fi

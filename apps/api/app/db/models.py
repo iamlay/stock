@@ -39,10 +39,17 @@ class TimestampMixin:
 
 class Instrument(TimestampMixin, Base):
     __tablename__ = "instruments"
+    __table_args__ = (Index("ix_instruments_market_type_active", "market", "type", "is_active"),)
 
     code: Mapped[str] = mapped_column(String(16), primary_key=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     type: Mapped[str] = mapped_column(String(16), nullable=False, default="etf")
+    market: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="CN", server_default="CN"
+    )
+    currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default="CNY", server_default="CNY"
+    )
     exchange: Mapped[str] = mapped_column(String(8), nullable=False)
     lot_size: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
     listed_on: Mapped[date | None] = mapped_column(Date)
@@ -86,6 +93,9 @@ class IndexValuation(Base):
 class TradingCalendar(Base):
     __tablename__ = "trading_calendar"
 
+    market: Mapped[str] = mapped_column(
+        String(8), primary_key=True, default="CN", server_default="CN"
+    )
     trade_date: Mapped[date] = mapped_column(Date, primary_key=True)
     source: Mapped[str] = mapped_column(String(16), nullable=False, default="eastmoney")
     created_at: Mapped[datetime] = mapped_column(
@@ -461,6 +471,9 @@ class StockDividend(Base):
     progress: Mapped[str] = mapped_column(String(32), nullable=False, default="")
     fiscal_year: Mapped[int] = mapped_column(Integer, nullable=False)
     cash_per_share: Mapped[float] = mapped_column(Numeric(12, 6), nullable=False)
+    currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default="CNY", server_default="CNY"
+    )
     plan: Mapped[str] = mapped_column(String(128), nullable=False)
     is_special: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_one_off: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -483,6 +496,9 @@ class StockFinancial(Base):
     )
     report_date: Mapped[date] = mapped_column(Date, nullable=False)
     period: Mapped[str] = mapped_column(String(8), nullable=False, default="")
+    currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default="CNY", server_default="CNY"
+    )
     revenue: Mapped[float | None] = mapped_column(Numeric(20, 2))
     net_profit: Mapped[float | None] = mapped_column(Numeric(20, 2))
     revenue_yoy: Mapped[float | None] = mapped_column(Numeric(10, 2))
@@ -619,6 +635,9 @@ class DividendEventVersion(Base):
     ex_date: Mapped[date | None] = mapped_column(Date)
     payment_date: Mapped[date | None] = mapped_column(Date)
     cash_per_share: Mapped[float | None] = mapped_column(Numeric(20, 8))
+    currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default="CNY", server_default="CNY"
+    )
     plan: Mapped[str] = mapped_column(Text, nullable=False)
     progress: Mapped[str] = mapped_column(String(128), nullable=False)
     stage: Mapped[str] = mapped_column(String(32), nullable=False)

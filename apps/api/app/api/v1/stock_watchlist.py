@@ -31,6 +31,7 @@ from app.db.models import (
 from app.security import get_current_user
 from app.services.bollinger import compute_bollinger
 from app.services.entitlements import ensure_watchlist_slot
+from app.services.markets import infer_market, is_valid_code, normalize_code
 from app.services.membership import has_premium_access
 from app.services.quote_freshness import is_realtime_quote_fresh
 
@@ -224,13 +225,15 @@ def add_stock_watchlist(
     session: Annotated[Session, Depends(get_session)],
     user: Annotated[User, Depends(get_current_user)],
 ) -> dict:
-    code = body.code.strip()
-    if len(code) != 6 or not code.isdigit():
+    code = normalize_code(body.code)
+    if not is_valid_code(code):
         raise HTTPException(status_code=400, detail="invalid stock code")
     instrument = session.get(Instrument, code)
     metric = session.get(StockMetric, code)
     profile = session.get(StockProfile, code)
     if instrument is None or metric is None or profile is None:
+        if infer_market(code) != "CN":
+            raise HTTPException(status_code=404, detail=f"unknown stock {code}")
         try:
             sync_stock_quote(session, code)
         except Exception as exc:  # noqa: BLE001

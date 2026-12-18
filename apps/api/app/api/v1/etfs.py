@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from datetime import date, timedelta
 from math import sqrt
 from statistics import pstdev
-from typing import Annotated
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -17,6 +18,7 @@ from app.db.models import (
     IndexValuation,
     Instrument,
     RealtimeQuote,
+    StockDividend,
 )
 from app.services.indicators import compute_indicators, load_recent_closes
 from app.services.quote_freshness import is_etf_quote_fresh
@@ -53,6 +55,11 @@ class EtfSummary(BaseModel):
     dividend_yield: float | None
     quote_time: str | None
     group_name: str = "默认"
+    market: str = "CN"
+    currency: str = "CNY"
+    exchange: str = "SH"
+    lot_size: int = 100
+    dividend_freq: str | None = None
 
 
 class Bar(BaseModel):
@@ -150,6 +157,26 @@ def _latest_quotes(session: Session, codes: list[str]) -> dict[str, RealtimeQuot
     return {row.code: row for row in rows}
 
 
+def _ttm_dividend_cash_by_code(
+    session: Session, codes: list[str], *, as_of: date
+) -> dict[str, float]:
+    if not codes:
+        return {}
+    cutoff = as_of - timedelta(days=365)
+    rows = session.execute(
+        select(StockDividend.code, func.sum(StockDividend.cash_per_share))
+        .where(
+            StockDividend.code.in_(codes),
+            StockDividend.ex_date.is_not(None),
+            StockDividend.ex_date > cutoff,
+            StockDividend.ex_date <= as_of,
+            StockDividend.cash_per_share > 0,
+        )
+        .group_by(StockDividend.code)
+    ).all()
+    return {code: float(total or 0) for code, total in rows}
+
+
 def _load_all_summaries(session: Session) -> list[EtfSummary]:
     stmt = (
         select(Instrument, EtfProfile)
@@ -167,6 +194,10 @@ def _load_all_summaries(session: Session) -> list[EtfSummary]:
         {profile.valuation_index for _, profile in records if profile and profile.valuation_index}
     )
     valuations = _latest_valuations(session, index_codes)
+    unvalued_codes = [
+        inst.code for inst, prof in records if not (prof and prof.valuation_index in valuations)
+    ]
+    ttm_cash = _ttm_dividend_cash_by_code(session, unvalued_codes, as_of=date.today())
 
     summaries: list[EtfSummary] = []
     for instrument, profile in records:
@@ -183,6 +214,17 @@ def _load_all_summaries(session: Session) -> list[EtfSummary]:
             else None
         )
         valuation = valuations.get(profile.valuation_index) if profile else None
+        price_val = float(quote.price) if quote else indicator.last_close
+        div_yield = (
+            round(float(valuation.dividend_yield) * 100, 2)
+            if valuation
+            else (
+                round((ttm_cash[instrument.code] / price_val) * 100, 2)
+                if price_val > 0 and ttm_cash.get(instrument.code, 0) > 0
+                else None
+            )
+        )
+        extra = profile.extra if profile and isinstance(profile.extra, dict) else {}
         summaries.append(
             EtfSummary(
                 code=instrument.code,
@@ -192,7 +234,7 @@ def _load_all_summaries(session: Session) -> list[EtfSummary]:
                 trade_date=(
                     quote.trade_date.isoformat() if quote else points[-1].trade_date.isoformat()
                 ),
-                price=float(quote.price) if quote else indicator.last_close,
+                price=price_val,
                 change_pct=float(quote.change_pct) if quote else indicator.change_pct,
                 ma5=indicator.ma5,
                 ma20=indicator.ma20,
@@ -209,34 +251,44 @@ def _load_all_summaries(session: Session) -> list[EtfSummary]:
                 pe_percentile=round(float(valuation.pe_percentile) * 100, 1)
                 if valuation
                 else None,
-                dividend_yield=round(float(valuation.dividend_yield) * 100, 2)
-                if valuation
-                else None,
+                dividend_yield=div_yield,
                 quote_time=_quote_time(quote.quote_time) if quote else None,
+                market=instrument.market,
+                currency=instrument.currency,
+                exchange=instrument.exchange,
+                lot_size=instrument.lot_size,
+                dividend_freq=extra.get("dividend_freq"),
             )
         )
     return summaries
 
 
-def _summaries(session: Session, category: str | None = None) -> list[EtfSummary]:
+def _summaries(
+    session: Session,
+    category: str | None = None,
+    market: str = "CN",
+) -> list[EtfSummary]:
     all_summaries = _ETF_SUMMARIES_CACHE.get_or_load(
         "all",
         lambda: _load_all_summaries(session),
         enabled=should_cache_session(session),
     )
+    items = all_summaries if market == "ALL" else [i for i in all_summaries if i.market == market]
     if category:
-        return [item for item in all_summaries if item.category == category]
-    return all_summaries
+        return [item for item in items if item.category == category]
+    return items
 
 
 @router.get("", response_model=list[EtfSummary], summary="ETF 列表与指标")
 def list_etfs(
     session: Annotated[Session, Depends(get_session)],
     category: Annotated[
-        str | None, Query(description="红利 / 现金流 / 跨境 / 宽基 / 行业")
+        str | None,
+        Query(description="红利 / 现金流 / 跨境 / 宽基 / 行业 / 高股息 / 市值型 / 債券型"),
     ] = None,
+    market: Annotated[Literal["CN", "TW", "ALL"], Query(description="市场过滤")] = "CN",
 ) -> list[EtfSummary]:
-    return _summaries(session, category)
+    return _summaries(session, category, market=market)
 
 
 @router.get("/compare", response_model=CompareResponse, summary="ETF 归一化对比")
@@ -334,6 +386,15 @@ def get_etf(
         if profile and profile.valuation_index
         else None
     )
+    price_val = float(quote.price) if quote else indicator.last_close
+    if valuation:
+        div_yield = round(float(valuation.dividend_yield) * 100, 2)
+    else:
+        cash_ttm = _ttm_dividend_cash_by_code(session, [code], as_of=date.today()).get(code, 0)
+        div_yield = (
+            round((cash_ttm / price_val) * 100, 2) if price_val > 0 and cash_ttm > 0 else None
+        )
+    extra = profile.extra if profile and isinstance(profile.extra, dict) else {}
     return EtfDetail(
         code=instrument.code,
         name=instrument.name,
@@ -342,7 +403,7 @@ def get_etf(
         trade_date=(
             quote.trade_date.isoformat() if quote else points[-1].trade_date.isoformat()
         ),
-        price=float(quote.price) if quote else indicator.last_close,
+        price=price_val,
         change_pct=float(quote.change_pct) if quote else indicator.change_pct,
         ma5=indicator.ma5,
         ma20=indicator.ma20,
@@ -357,8 +418,13 @@ def get_etf(
         pe=float(valuation.pe) if valuation else None,
         pb=float(valuation.pb) if valuation else None,
         pe_percentile=round(float(valuation.pe_percentile) * 100, 1) if valuation else None,
-        dividend_yield=round(float(valuation.dividend_yield) * 100, 2) if valuation else None,
+        dividend_yield=div_yield,
         quote_time=_quote_time(quote.quote_time) if quote else None,
+        market=instrument.market,
+        currency=instrument.currency,
+        exchange=instrument.exchange,
+        lot_size=instrument.lot_size,
+        dividend_freq=extra.get("dividend_freq"),
         fee_rate=float(profile.fee_rate) if profile and profile.fee_rate else None,
         return_1m=indicator.return_1m,
         return_3m=indicator.return_3m,

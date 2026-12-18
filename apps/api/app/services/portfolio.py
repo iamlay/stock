@@ -20,13 +20,13 @@ from app.db.models import (
     PortfolioPrivacyAcceptance,
     User,
 )
+from app.services.markets import FEE_MARKETS, SELL_TAX_MARKETS, SUPPORTED_CURRENCIES
 from app.services.membership import has_premium_access
 from app.settings import settings
 
 FREE_ACCOUNT_LIMIT = 1
 MEMBER_ACCOUNT_LIMIT = 5
 
-FEE_MARKETS = ("a_share", "etf")
 FEE_RATE_RE = re.compile(r"^(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,6})?$")
 MIN_FEE_RE = re.compile(r"^(?:0|[1-9][0-9]{0,4})(?:\.[0-9]{1,6})?$")
 
@@ -162,7 +162,7 @@ def compute_trade_fee(
         return commission.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     if side == "sell":
         rate_str = cfg["sell_fee_rate"]
-        tax_str = cfg["sell_tax_rate"] if market == "a_share" else None
+        tax_str = cfg["sell_tax_rate"] if market in SELL_TAX_MARKETS else None
         if rate_str is None and tax_str is None and cfg["min_fee"] is None:
             return None
         commission = Decimal(0)
@@ -330,8 +330,17 @@ def _acceptance(session: Session, user_id: int, consent: dict) -> PortfolioPriva
     return existing
 
 
-def create_account(session: Session, user_id: int, name: str, consent: dict) -> PortfolioAccount:
+def create_account(
+    session: Session,
+    user_id: int,
+    name: str,
+    consent: dict,
+    *,
+    currency: str = "CNY",
+) -> PortfolioAccount:
     lock_owner(session, user_id)
+    if currency not in SUPPORTED_CURRENCIES:
+        raise PortfolioError("unsupported_currency", f"暂不支持币种 {currency}", 422)
     if not enabled_for(user_id):
         raise PortfolioError("portfolio_not_enabled", "私人账本正在内测，暂未开放创建", 403)
     user = session.get(User, user_id)
@@ -364,7 +373,7 @@ def create_account(session: Session, user_id: int, name: str, consent: dict) -> 
         id=str(uuid4()),
         user_id=user_id,
         name=name,
-        currency="CNY",
+        currency=currency,
         version=1,
         is_archived=False,
         privacy_acceptance_id=acknowledgement.id,

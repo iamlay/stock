@@ -30,6 +30,7 @@ from app.db.models import (
     StockDividend,
 )
 from app.services import portfolio as accounts
+from app.services.markets import fee_market_for, is_valid_code
 from app.services.portfolio_ledger import (
     current_consent,
     decimal_input,
@@ -513,7 +514,7 @@ def create_receipt(
         quantity=quantity,
         cash_per_share=cash_per_share,
     )
-    if not re.fullmatch(r"\d{6}", code):
+    if not is_valid_code(code):
         raise accounts.PortfolioError("invalid_code", "股票代码格式不正确", 422)
     if received_date > datetime.now(UTC).date():
         raise accounts.PortfolioError("future_date", "到账日期不能晚于今天", 422)
@@ -1172,7 +1173,11 @@ def generate_due_receipts(session: Session, *, as_of: date | None = None) -> dic
             )
         )
         instrument = session.get(Instrument, entitlement.code)
-        market = "etf" if (instrument and instrument.type == "etf") else "a_share"
+        market = (
+            fee_market_for(instrument.type, market=instrument.market, exchange=instrument.exchange)
+            if instrument
+            else "a_share"
+        )
         gross_dec = Decimal(entitlement.gross_amount)
         auto_tax = accounts.compute_dividend_tax(account.fee_settings, market, gross_dec)
         tax_dec = auto_tax if auto_tax is not None else ZERO

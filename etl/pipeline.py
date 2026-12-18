@@ -79,6 +79,8 @@ def seed_universe(session: Session) -> int:
                 code=seed.code,
                 name=seed.name,
                 type="etf",
+                market="CN",
+                currency="CNY",
                 exchange=seed.exchange,
                 lot_size=100,
                 is_active=True,
@@ -88,6 +90,8 @@ def seed_universe(session: Session) -> int:
         else:
             instrument.name = seed.name
             instrument.type = "etf"
+            instrument.market = "CN"
+            instrument.currency = "CNY"
             instrument.exchange = seed.exchange
             instrument.is_active = True
 
@@ -107,10 +111,14 @@ def seed_universe(session: Session) -> int:
             profile.tracked_index = seed.tracked_index
             profile.valuation_index = VALUATION_INDEX.get(seed.code)
 
-    # Retire ETFs removed from the curated universe so /etfs stays at 100.
+    # Retire CN ETFs removed from the curated universe (never touch other markets).
     session.execute(
         update(Instrument)
-        .where(Instrument.type == "etf", Instrument.code.notin_(codes))
+        .where(
+            Instrument.market == "CN",
+            Instrument.type == "etf",
+            Instrument.code.notin_(codes),
+        )
         .values(is_active=False)
     )
     session.commit()
@@ -159,12 +167,19 @@ def replace_bars(session: Session, series: DailySeries) -> int:
     return len(rows)
 
 
-def sync_calendar(session: Session, dates: set[date]) -> int:
+def sync_calendar(
+    session: Session,
+    dates: set[date],
+    *,
+    market: str = "CN",
+    source: str = "eastmoney",
+) -> int:
     if not dates:
         return 0
     existing = set(
         session.scalars(
             select(TradingCalendar.trade_date).where(
+                TradingCalendar.market == market,
                 TradingCalendar.trade_date >= min(dates),
                 TradingCalendar.trade_date <= max(dates),
             )
@@ -174,7 +189,7 @@ def sync_calendar(session: Session, dates: set[date]) -> int:
     if missing:
         session.bulk_insert_mappings(
             TradingCalendar,
-            [{"trade_date": item, "source": "eastmoney"} for item in missing],
+            [{"market": market, "trade_date": item, "source": source} for item in missing],
         )
     session.commit()
     return len(missing)
@@ -330,7 +345,7 @@ def sync_stock_watchlist_quotes(
             session.scalars(
                 select(StockWatchlist.code)
                 .join(Instrument, Instrument.code == StockWatchlist.code)
-                .where(Instrument.is_active.is_(True))
+                .where(Instrument.is_active.is_(True), Instrument.market == "CN")
                 .distinct()
             ).all()
         )
@@ -338,7 +353,11 @@ def sync_stock_watchlist_quotes(
             session.scalars(
                 select(WatchlistTarget.code)
                 .join(Instrument, Instrument.code == WatchlistTarget.code)
-                .where(Instrument.is_active.is_(True), Instrument.type == "stock")
+                .where(
+                    Instrument.is_active.is_(True),
+                    Instrument.market == "CN",
+                    Instrument.type == "stock",
+                )
                 .distinct()
             ).all()
         )
@@ -358,6 +377,7 @@ def sync_stock_watchlist_quotes(
             .where(
                 PortfolioAccount.is_archived.is_(False),
                 Instrument.is_active.is_(True),
+                Instrument.market == "CN",
                 Instrument.type == "stock",
             )
             .order_by(PortfolioEntry.account_id)

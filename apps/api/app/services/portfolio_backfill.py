@@ -26,6 +26,7 @@ from app.db.models import (
     Instrument,
 )
 from app.services import portfolio as accounts
+from app.services.markets import fee_market_for, is_valid_code
 from app.services.portfolio_dividend_reference import _records, decimal_text, year_before
 from app.services.portfolio_income import (
     _active_received,
@@ -79,7 +80,7 @@ def preview_dividend_backfill(
     years: int = 5,
     as_of: date | None = None,
 ) -> dict:
-    if not re.fullmatch(r"\d{6}", code):
+    if not is_valid_code(code):
         raise accounts.PortfolioError("invalid_code", "股票代码格式不正确", 422)
     if not 1 <= years <= 15:
         raise accounts.PortfolioError("invalid_years", "回溯年限需在 1 至 15 年之间", 422)
@@ -156,7 +157,7 @@ def preview_dividend_backfill(
     }
 
     consumed_receipt_ids: set[str] = set()
-    market = "etf" if stock.type == "etf" else "a_share"
+    market = fee_market_for(stock.type, market=stock.market, exchange=stock.exchange)
     items: list[dict] = []
     sum_missing_net = ZERO
 
@@ -283,7 +284,7 @@ def commit_dividend_backfill(
     request_id: str,
     items: list[dict],
 ) -> dict:
-    if not re.fullmatch(r"\d{6}", code):
+    if not is_valid_code(code):
         raise accounts.PortfolioError("invalid_code", "股票代码格式不正确", 422)
     if not items:
         raise accounts.PortfolioError("empty_backfill", "请至少勾选一笔需要补录的分红", 422)

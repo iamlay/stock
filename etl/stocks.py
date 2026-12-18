@@ -205,9 +205,11 @@ def refresh_stock_metrics(
     as_of: date | None = None,
 ) -> int:
     today = as_of or date.today()
-    query = select(StockMetric)
+    query = select(StockMetric).join(Instrument, Instrument.code == StockMetric.code)
     if codes:
         query = query.where(StockMetric.code.in_(codes))
+    else:
+        query = query.where(Instrument.market == "CN")
     metrics = session.scalars(query).all()
     target_codes = [metric.code for metric in metrics]
     if not target_codes:
@@ -273,7 +275,9 @@ def sync_stock_dividends_bulk(
     """Sync all dividends in bulk, then recompute yields for selected stocks."""
     targets = codes or list(
         session.scalars(
-            select(StockProfile.code).where(StockProfile.status == "active")
+            select(StockProfile.code)
+            .join(Instrument, Instrument.code == StockProfile.code)
+            .where(StockProfile.status == "active", Instrument.market == "CN")
         ).all()
     )
     if not targets:
@@ -359,7 +363,8 @@ def sync_stock_financials_batch(
             session.scalars(
                 select(StockMetric.code)
                 .join(StockProfile, StockProfile.code == StockMetric.code)
-                .where(StockProfile.status == "active")
+                .join(Instrument, Instrument.code == StockMetric.code)
+                .where(StockProfile.status == "active", Instrument.market == "CN")
                 .order_by(
                     StockMetric.dividend_yield_ttm.desc().nulls_last(),
                     StockMetric.market_cap.desc(),
@@ -680,7 +685,8 @@ def sync_stock_bars_batch(
             session.scalars(
                 select(StockMetric.code)
                 .join(StockProfile, StockProfile.code == StockMetric.code)
-                .where(StockProfile.status == "active")
+                .join(Instrument, Instrument.code == StockMetric.code)
+                .where(StockProfile.status == "active", Instrument.market == "CN")
                 .order_by(
                     StockMetric.dividend_yield_ttm.desc().nulls_last(),
                     StockMetric.market_cap.desc(),
@@ -866,8 +872,10 @@ def refresh_yield_percentiles(
         session.scalars(
             select(StockMetric.code)
             .join(StockProfile, StockProfile.code == StockMetric.code)
+            .join(Instrument, Instrument.code == StockMetric.code)
             .where(
                 StockProfile.status == "active",
+                Instrument.market == "CN",
                 StockMetric.dividend_yield_ttm.is_not(None),
                 StockMetric.dividend_yield_ttm > 0,
             )
@@ -1010,8 +1018,10 @@ def enrich_stock_industry_details(
         session.scalars(
             select(StockProfile.code)
             .join(StockMetric, StockMetric.code == StockProfile.code)
+            .join(Instrument, Instrument.code == StockProfile.code)
             .where(
                 StockProfile.status == "active",
+                Instrument.market == "CN",
                 StockMetric.dividend_yield_ttm.is_not(None),
             )
             .order_by(StockMetric.dividend_yield_ttm.desc().nulls_last())
@@ -1085,7 +1095,8 @@ def enrich_stock_industries(
     query = (
         select(StockProfile.code)
         .join(StockMetric, StockMetric.code == StockProfile.code)
-        .where(StockProfile.status == "active")
+        .join(Instrument, Instrument.code == StockProfile.code)
+        .where(StockProfile.status == "active", Instrument.market == "CN")
         .order_by(StockMetric.market_cap.desc())
     )
     if codes:
@@ -1211,7 +1222,8 @@ def _resolve_closed_trade_date(
     today = local_now.date()
     latest_cal = session.scalar(
         select(func.max(TradingCalendar.trade_date)).where(
-            TradingCalendar.trade_date <= today
+            TradingCalendar.market == "CN",
+            TradingCalendar.trade_date <= today,
         )
     )
     if latest_cal is None:
@@ -1379,7 +1391,9 @@ def sync_stock_daily(
     """Refresh prices/metrics (and closed daily bars) for stocks already in the database."""
     existing = set(
         session.scalars(
-            select(StockProfile.code).where(StockProfile.status == "active")
+            select(StockProfile.code)
+            .join(Instrument, Instrument.code == StockProfile.code)
+            .where(StockProfile.status == "active", Instrument.market == "CN")
         ).all()
     )
     if not existing:

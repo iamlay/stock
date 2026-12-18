@@ -20,6 +20,7 @@ from app.db.models import (
 )
 from app.security import get_current_admin
 from app.services.dividend_events import ReviewConflict, review_observation
+from app.services.markets import INSTRUMENT_CODE_PATTERN
 
 router = APIRouter(prefix="/stocks", tags=["dividend-events"])
 admin_router = APIRouter(prefix="/admin/stocks", tags=["admin-dividend-events"])
@@ -199,7 +200,7 @@ def observations(
     _: Annotated[User, Depends(get_current_admin)],
     response: Response,
     state: Literal["pending", "applied", "ignored"] = "pending",
-    code: str | None = Query(None, pattern=r"^\d{6}$"),
+    code: str | None = Query(None, pattern=INSTRUMENT_CODE_PATTERN),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ) -> dict:

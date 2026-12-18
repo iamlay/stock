@@ -12,6 +12,7 @@ from app.api.v1.plans import apple_product_ids
 from app.db import get_session
 from app.db.models import ConversionEvent, DevicePushToken, User
 from app.security import get_current_admin, get_current_user, get_optional_user
+from app.services.markets import parse_supported_markets
 from app.services.rate_limit import check_rate_limit, client_ip, rate_limit_key
 from app.settings import settings
 
@@ -34,6 +35,7 @@ class AppConfigOut(BaseModel):
     ios_member_price_cny: float
     api_version: str
     server_time: str
+    supported_markets: list[str] = Field(default_factory=lambda: ["CN"])
     features: AppFeatureFlags
 
 
@@ -68,6 +70,7 @@ def get_app_config() -> AppConfigOut:
         ios_member_price_cny=settings.ios_member_monthly_price_cny,
         api_version=settings.version,
         server_time=datetime.now(UTC).isoformat(),
+        supported_markets=parse_supported_markets(settings.supported_markets),
         features=AppFeatureFlags(
             show_redeem_entry=settings.ios_show_redeem_entry,
             registration_invite_required=settings.registration_invite_required,

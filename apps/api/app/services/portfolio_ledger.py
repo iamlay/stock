@@ -22,6 +22,7 @@ from app.db.models import (
     PortfolioReviewRange,
 )
 from app.services import portfolio as accounts
+from app.services.markets import currency_label, is_allowed_exchange, is_valid_code
 
 RULE_VERSION = "moving-average-cny-v1"
 UNIT = Decimal("0.000001")
@@ -272,9 +273,15 @@ def add_entry(session, user_id, account_id, payload):
     if (
         not instrument
         or instrument.type not in {"stock", "etf"}
-        or instrument.exchange.upper() not in {"SH", "SZ", "BJ", "SSE", "SZSE", "BSE"}
+        or not is_allowed_exchange(instrument.exchange)
     ):
-        fail("unsupported_stock", "请选择系统中已有的A股股票或场内ETF代码")
+        fail("unsupported_stock", "请选择系统中已有的股票或场内ETF代码")
+    if instrument.currency != account.currency:
+        fail(
+            "currency_mismatch",
+            f"该账本为{currency_label(account.currency)}账本，请切换或新建"
+            f"{currency_label(instrument.currency)}账本添加 {instrument.code}",
+        )
     day = date.fromisoformat(payload["event_date"])
     if day > datetime.now(ZoneInfo("Asia/Shanghai")).date():
         fail("future_trade", "不能录入未来日期的成交或持仓")
@@ -362,7 +369,7 @@ def clear_ledger(session, user_id, account_id):
 def delete_holding(
     session, user_id, account_id, code, *, expected_version
 ) -> dict:
-    if not re.fullmatch(r"\d{6}", code):
+    if not is_valid_code(code):
         fail("invalid_code", "股票代码格式不正确")
     accounts.lock_owner(session, user_id)
     account = accounts.own_account(session, user_id, account_id, lock=True)

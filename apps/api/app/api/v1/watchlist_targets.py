@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.db import get_session
 from app.db.models import Instrument, User, WatchlistTarget
 from app.security import get_current_user
+from app.services.markets import is_valid_code, normalize_code
 from app.services.membership import has_premium_access
 
 router = APIRouter(prefix="/watchlist-targets", tags=["watchlist-targets"])
@@ -76,8 +77,8 @@ def upsert_watchlist_target(
     session: Annotated[Session, Depends(get_session)],
     user: Annotated[User, Depends(get_current_user)],
 ) -> WatchlistTargetOut:
-    normalized = code.strip()
-    if len(normalized) != 6 or not normalized.isdigit():
+    normalized = normalize_code(code)
+    if not is_valid_code(normalized):
         raise HTTPException(status_code=400, detail="invalid instrument code")
     instrument = session.get(Instrument, normalized)
     if instrument is None:

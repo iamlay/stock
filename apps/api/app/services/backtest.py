@@ -5,10 +5,11 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import MarketDaily
+from app.db.models import Instrument, MarketDaily
 from app.quant.engine import run_backtest, with_code
 from app.quant.models import BacktestConfig, BacktestResult, Bar
 from app.quant.strategies import get_strategy
+from app.services.markets import market_spec
 
 
 def load_bars(
@@ -53,6 +54,7 @@ def run_for_bars(
     *,
     params: dict | None = None,
     initial_cash: float = 100_000.0,
+    config: BacktestConfig | None = None,
 ) -> BacktestResult:
     spec = get_strategy(strategy)
     if len(bars) < 2:
@@ -62,7 +64,7 @@ def run_for_bars(
         bars,
         spec,
         params,
-        BacktestConfig(initial_cash=initial_cash),
+        config or BacktestConfig(initial_cash=initial_cash),
     )
     return with_code(result, code)
 
@@ -76,12 +78,23 @@ def run_for_code(
     end: date | None = None,
     params: dict | None = None,
     initial_cash: float = 100_000.0,
+    lot_size: int | None = None,
 ) -> BacktestResult:
     bars = load_bars(session, code, start, end)
+    instrument = session.get(Instrument, code)
+    mspec = market_spec(instrument.market if instrument else "CN")
+    cfg = BacktestConfig(
+        initial_cash=initial_cash,
+        commission_rate=mspec.commission_rate,
+        min_commission=mspec.min_commission,
+        lot_size=lot_size if lot_size is not None else mspec.default_lot_size,
+        limit_pct=mspec.limit_pct,
+    )
     return run_for_bars(
         bars,
         code,
         strategy,
         params=params,
         initial_cash=initial_cash,
+        config=cfg,
     )

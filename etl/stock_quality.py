@@ -49,7 +49,7 @@ def run_stock_quality(
         select(Instrument, StockProfile, StockMetric)
         .join(StockProfile, StockProfile.code == Instrument.code)
         .join(StockMetric, StockMetric.code == Instrument.code)
-        .where(Instrument.type == "stock")
+        .where(Instrument.type == "stock", Instrument.market == "CN")
         .order_by(StockMetric.dividend_yield_ttm.desc().nulls_last())
     ).all()
     if limit is not None:

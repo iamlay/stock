@@ -99,7 +99,7 @@ class Consent(BaseModel):
 class CreateAccount(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: Annotated[str, Field(min_length=1, max_length=40)]
-    currency: Literal["CNY"] = "CNY"
+    currency: Literal["CNY", "TWD"] = "CNY"
     consent: Consent
 
 
@@ -138,6 +138,8 @@ class FeeSettingsInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     a_share: MarketFeeConfig = Field(default_factory=MarketFeeConfig)
     etf: MarketFeeConfig = Field(default_factory=MarketFeeConfig)
+    tw_stock: MarketFeeConfig = Field(default_factory=MarketFeeConfig)
+    tw_etf: MarketFeeConfig = Field(default_factory=MarketFeeConfig)
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -197,6 +199,7 @@ def create(body: CreateAccount, session: SessionDep, user: UserDep) -> dict:
             user.id,
             body.name,
             body.consent.model_dump(),
+            currency=body.currency,
         ),
     )
     return account_out(account)

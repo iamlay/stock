@@ -56,6 +56,14 @@ from etl.stocks import (
     sync_stock_quote,
     upsert_stock_universe,
 )
+from etl.tw_phase0 import print_tw_report, run_tw_probe
+from etl.tw_stocks import (
+    refresh_tw_metrics,
+    run_tw_quality,
+    seed_tw_universe,
+    sync_tw_bars,
+    sync_tw_dividends,
+)
 from etl.universe import ETF_BY_CODE, ETF_UNIVERSE
 
 
@@ -781,7 +789,128 @@ def build_parser() -> argparse.ArgumentParser:
     quality.add_argument("--limit", type=int, default=20)
     quality.set_defaults(func=cmd_quality)
 
+    tw_phase0 = sub.add_parser("tw-phase0", help="probe Taiwan market data sources")
+    tw_phase0.add_argument("--start", type=_parse_date, default=date(2020, 1, 1))
+    tw_phase0.add_argument("--out", default="etl/out/tw_phase0.json")
+    tw_phase0.set_defaults(func=cmd_tw_phase0)
+
+    tw_seed = sub.add_parser("tw-seed", help="seed curated Taiwan universe (TWSE/TPEx)")
+    tw_seed.add_argument("--codes", default="")
+    tw_seed.set_defaults(func=cmd_tw_seed)
+
+    tw_bars = sub.add_parser("tw-sync-bars", help="sync Taiwan EOD daily bars")
+    tw_bars.add_argument("--start", type=_parse_date, default=None)
+    tw_bars.add_argument("--days", type=int, default=14)
+    tw_bars.add_argument("--codes", default="")
+    tw_bars.add_argument("--delay", type=float, default=0.35)
+    tw_bars.set_defaults(func=cmd_tw_sync_bars)
+
+    tw_divs = sub.add_parser("tw-sync-dividends", help="sync Taiwan dividend history & pre-announcements")
+    tw_divs.add_argument("--start", type=_parse_date, default=date(2018, 1, 1))
+    tw_divs.add_argument("--codes", default="")
+    tw_divs.add_argument("--delay", type=float, default=0.35)
+    tw_divs.add_argument("--skip-upcoming", action="store_true")
+    tw_divs.set_defaults(func=cmd_tw_sync_dividends)
+
+    tw_metrics = sub.add_parser("tw-refresh-metrics", help="recompute Taiwan stock prices & yields")
+    tw_metrics.add_argument("--codes", default="")
+    tw_metrics.set_defaults(func=cmd_tw_refresh_metrics)
+
+    tw_all = sub.add_parser("tw-sync-all", help="full post-market refresh for Taiwan universe")
+    tw_all.add_argument("--start", type=_parse_date, default=None)
+    tw_all.add_argument("--days", type=int, default=14)
+    tw_all.add_argument("--div-start", type=_parse_date, default=date(2018, 1, 1))
+    tw_all.add_argument("--codes", default="")
+    tw_all.add_argument("--delay", type=float, default=0.35)
+    tw_all.set_defaults(func=cmd_tw_sync_all)
+
+    sub.add_parser("tw-quality", help="run Taiwan market health check").set_defaults(
+        func=cmd_tw_quality
+    )
+
     return parser
+
+
+def _split_codes(raw: str) -> list[str] | None:
+    items = [item.strip().upper() for item in raw.split(",") if item.strip()]
+    return items or None
+
+
+def cmd_tw_phase0(args: argparse.Namespace) -> int:
+    out_path = Path(args.out)
+    report = run_tw_probe(start=args.start, out_path=out_path)
+    print_tw_report(report, out_path)
+    return 0
+
+
+def cmd_tw_seed(args: argparse.Namespace) -> int:
+    with SessionLocal() as session:
+        count = seed_tw_universe(session, codes=_split_codes(args.codes))
+    print(f"seeded {count} Taiwan instruments")
+    return 0
+
+
+def cmd_tw_sync_bars(args: argparse.Namespace) -> int:
+    start = args.start or (date.today() - timedelta(days=args.days))
+    with SessionLocal() as session:
+        res = sync_tw_bars(session, start=start, codes=_split_codes(args.codes), delay=args.delay)
+    print(
+        f"tw bars: synced={res['synced']}/{res['codes']} rows={res['rows']} "
+        f"calendar=+{res['calendar_added']} errors={len(res['errors'])}"
+    )
+    for err in res["errors"][:10]:
+        print(f"  ERR {err}", file=sys.stderr)
+    return 1 if res["synced"] == 0 and res["codes"] > 0 else 0
+
+
+def cmd_tw_sync_dividends(args: argparse.Namespace) -> int:
+    with SessionLocal() as session:
+        res = sync_tw_dividends(
+            session,
+            start=args.start,
+            codes=_split_codes(args.codes),
+            include_upcoming=not args.skip_upcoming,
+            delay=args.delay,
+        )
+    print(
+        f"tw dividends: synced={res['synced']}/{res['codes']} written={res['written']} "
+        f"errors={len(res['errors'])} warnings={len(res['warnings'])}"
+    )
+    for err in res["errors"][:10]:
+        print(f"  ERR {err}", file=sys.stderr)
+    for warn in res["warnings"][:5]:
+        print(f"  WARN {warn}", file=sys.stderr)
+    return 1 if res["synced"] == 0 and res["codes"] > 0 else 0
+
+
+def cmd_tw_refresh_metrics(args: argparse.Namespace) -> int:
+    with SessionLocal() as session:
+        updated = refresh_tw_metrics(session, codes=_split_codes(args.codes))
+    print(f"tw metrics updated: {updated}")
+    return 0
+
+
+def cmd_tw_sync_all(args: argparse.Namespace) -> int:
+    start = args.start or (date.today() - timedelta(days=args.days))
+    codes = _split_codes(args.codes)
+    with SessionLocal() as session:
+        seeded = seed_tw_universe(session, codes=codes)
+        bars = sync_tw_bars(session, start=start, codes=codes, delay=args.delay)
+        divs = sync_tw_dividends(session, start=args.div_start, codes=codes, delay=args.delay)
+        metrics = refresh_tw_metrics(session, codes=codes)
+        health = run_tw_quality(session)
+    print(
+        f"tw-sync-all: seeded={seeded} bars={bars['rows']} ({bars['synced']}/{bars['codes']}) "
+        f"divs={divs['written']} metrics={metrics} health={health['status']}"
+    )
+    return 1 if bars["synced"] == 0 and bars["codes"] > 0 else 0
+
+
+def cmd_tw_quality(_: argparse.Namespace) -> int:
+    with SessionLocal() as session:
+        res = run_tw_quality(session)
+    print(res)
+    return 0 if res["status"] != "fail" else 1
 
 
 def _run_sync_all(start: date, end: date | None, delay: float) -> int:

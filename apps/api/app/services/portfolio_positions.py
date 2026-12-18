@@ -32,6 +32,12 @@ from app.db.models import (
     StockRealtimeQuote,
 )
 from app.services import portfolio as accounts
+from app.services.markets import (
+    ALLOWED_EXCHANGES,
+    currency_label,
+    is_allowed_exchange,
+    is_valid_code,
+)
 from app.services.portfolio_ledger import (
     UNIT,
     ZERO,
@@ -274,25 +280,28 @@ def stock_out(stock):
         code=stock.code,
         name=stock.name,
         exchange=stock.exchange,
+        market=stock.market,
         instrument_type=stock.type,
-        currency="CNY",
+        currency=stock.currency,
+        lot_size=stock.lot_size,
         is_active=stock.is_active,
         listed_on=stock.listed_on,
     )
 
 
 def search(session, user_id, account_id, term):
-    accounts.own_account(session, user_id, account_id)
+    account = accounts.own_account(session, user_id, account_id)
     term = text_input(term).strip()
     if not term or len(term) > 64:
         return {"items": []}
-    # Escape wildcards; include both A-share stocks and on-exchange ETFs.
+    # Escape wildcards; restrict search to supported exchanges matching account currency.
     term = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     rows = session.scalars(
         select(Instrument)
         .where(
             Instrument.type.in_(["stock", "etf"]),
-            func.upper(Instrument.exchange).in_(["SH", "SZ", "BJ", "SSE", "SZSE", "BSE"]),
+            func.upper(Instrument.exchange).in_(ALLOWED_EXCHANGES),
+            Instrument.currency == account.currency,
             or_(
                 Instrument.code.ilike(f"%{term}%", escape="\\"),
                 Instrument.name.ilike(f"%{term}%", escape="\\"),
@@ -582,13 +591,20 @@ def writable(session, user_id, account_id, version):
 def prepare(session, user_id, account_id, data, rows):
     """Build/validate a candidate without flushing; used identically by preview and confirm."""
     kind, code = data["kind"], data["code"]
+    account = accounts.own_account(session, user_id, account_id)
     stock = session.get(Instrument, code)
     if (
         not stock
         or stock.type not in {"stock", "etf"}
-        or stock.exchange.upper() not in {"SH", "SZ", "BJ", "SSE", "SZSE", "BSE"}
+        or not is_allowed_exchange(stock.exchange)
     ):
-        fail("unsupported_stock", "请选择系统收录的A股股票或场内ETF")
+        fail("unsupported_stock", "请选择系统收录的股票或场内ETF")
+    if stock.currency != account.currency:
+        fail(
+            "currency_mismatch",
+            f"该账本为{currency_label(account.currency)}账本，请切换或新建"
+            f"{currency_label(stock.currency)}账本添加 {stock.code}",
+        )
     day = date.fromisoformat(data["event_date"])
     if day > today() or (stock.listed_on and day < stock.listed_on):
         fail("invalid_date", "日期不能晚于今天或早于上市日")
@@ -832,7 +848,7 @@ def confirm(session, user_id, account_id, data, token):
 def dividend_references(session, user_id, account_id, code):
     accounts.lock_owner(session, user_id)
     accounts.own_account(session, user_id, account_id)
-    if not re.fullmatch(r"\d{6}", code):
+    if not is_valid_code(code):
         fail("invalid_code", "股票代码格式不正确")
     stock = session.get(Instrument, code)
     if not stock:

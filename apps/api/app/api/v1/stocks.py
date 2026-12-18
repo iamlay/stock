@@ -28,6 +28,7 @@ from app.security import (
 )
 from app.services.bollinger import Band, compute_bollinger
 from app.services.entitlements import require_member_or_apple_guest
+from app.services.markets import infer_market
 from app.services.membership import has_premium_access
 from app.services.quote_freshness import is_realtime_quote_fresh
 
@@ -62,6 +63,10 @@ class StockOut(BaseModel):
     sustainability: str | None
     last_ex_date: str | None
     updated_at: str | None
+    market_code: str = "CN"
+    currency: str = "CNY"
+    exchange: str = "SH"
+    lot_size: int = 100
 
 
 class StockList(BaseModel):
@@ -331,6 +336,10 @@ def _out(
         sustainability=metric.sustainability,
         last_ex_date=_iso(metric.last_ex_date),
         updated_at=updated_at,
+        market_code=instrument.market,
+        currency=instrument.currency,
+        exchange=instrument.exchange,
+        lot_size=instrument.lot_size,
     )
 
 
@@ -361,12 +370,15 @@ def _conditions(
     industry: str | None,
     min_yield: float | None,
     include_st: bool,
+    market: str = "CN",
 ):
     conditions = [
         Instrument.type == "stock",
         StockProfile.status == "active",
         StockMetric.price.is_not(None),
     ]
+    if market != "ALL":
+        conditions.append(Instrument.market == market)
     if not include_st:
         conditions.append(StockProfile.is_st.is_(False))
     if q:
@@ -390,6 +402,7 @@ def list_stocks(
     industry: str | None = Query(None, max_length=32),
     min_yield: float | None = Query(None, ge=0, le=100),
     include_st: bool = False,
+    market: Literal["CN", "TW", "ALL"] = "CN",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ) -> StockList:
@@ -402,6 +415,7 @@ def list_stocks(
         industry=industry,
         min_yield=min_yield,
         include_st=include_st,
+        market=market,
     )
     total = (
         session.scalar(
@@ -1016,6 +1030,11 @@ def sync_stock(
     session: Annotated[Session, Depends(get_session)],
     admin: Annotated[User, Depends(get_current_admin)],
 ) -> AdminStockOut:
+    if infer_market(code) != "CN":
+        raise HTTPException(
+            status_code=400,
+            detail="非 A 股标的请使用对应市场的盘后 ETL 任务同步（例如 tw-sync-all）",
+        )
     try:
         sync_stock_quote(session, code)
     except Exception as exc:  # noqa: BLE001
