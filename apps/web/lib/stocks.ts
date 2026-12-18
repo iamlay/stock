@@ -25,6 +25,10 @@ export type Stock = {
   sustainability: string | null;
   last_ex_date: string | null;
   updated_at: string | null;
+  market_code?: string;
+  currency?: string;
+  exchange?: string;
+  lot_size?: number;
 };
 
 export type StockList = {
@@ -149,6 +153,7 @@ export type StockQuery = {
   industry?: string;
   min_yield?: number;
   include_st?: boolean;
+  market?: "CN" | "TW" | "ALL";
   page?: number;
   page_size?: number;
 };

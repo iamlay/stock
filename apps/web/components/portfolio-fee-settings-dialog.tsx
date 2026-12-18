@@ -40,6 +40,8 @@ function toDraft(settings: FeeSettings): DraftState {
   return {
     a_share: convert(norm.a_share),
     etf: convert(norm.etf),
+    tw_stock: convert(norm.tw_stock),
+    tw_etf: convert(norm.tw_etf),
   };
 }
 
@@ -68,6 +70,8 @@ function toPayload(draft: DraftState): FeeSettings {
   return {
     a_share: pack("a_share", draft.a_share),
     etf: pack("etf", draft.etf),
+    tw_stock: pack("tw_stock", draft.tw_stock),
+    tw_etf: pack("tw_etf", draft.tw_etf),
   };
 }
 
@@ -93,6 +97,8 @@ export function PortfolioFeeSettingsDialog({
   const [expanded, setExpanded] = useState<Record<MarketKey, boolean>>({
     a_share: defaultExpandedMarket === "a_share",
     etf: defaultExpandedMarket === "etf",
+    tw_stock: defaultExpandedMarket === "tw_stock",
+    tw_etf: defaultExpandedMarket === "tw_etf",
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -105,6 +111,8 @@ export function PortfolioFeeSettingsDialog({
       setExpanded({
         a_share: defaultExpandedMarket === "a_share",
         etf: defaultExpandedMarket === "etf",
+        tw_stock: defaultExpandedMarket === "tw_stock",
+        tw_etf: defaultExpandedMarket === "tw_etf",
       });
       setError("");
       if (!el.open) el.showModal();
@@ -131,6 +139,8 @@ export function PortfolioFeeSettingsDialog({
     setDraft({
       a_share: emptyDraftMarket(),
       etf: emptyDraftMarket(),
+      tw_stock: emptyDraftMarket(),
+      tw_etf: emptyDraftMarket(),
     });
   }
 
@@ -263,12 +273,24 @@ export function PortfolioFeeSettingsDialog({
                       ariaLabel={`${marketLabel(market)}卖出费率`}
                       onChange={(val) => updateMarket(market, { sell_fee_rate: val })}
                     />
-                    {market === "a_share" ? (
+                    {market !== "etf" ? (
                       <FeeFieldRow
                         label="卖出税费率"
-                        subtitle="印花税等纯比例，无最低"
+                        subtitle={
+                          market === "tw_etf"
+                            ? "台股 ETF 证交税（通常 0.1%）"
+                            : market === "tw_stock"
+                              ? "台股个股证交税（通常 0.3%）"
+                              : "印花税等纯比例，无最低"
+                        }
                         unit="%"
-                        placeholder="如 0.05"
+                        placeholder={
+                          market === "tw_etf"
+                            ? "如 0.1"
+                            : market === "tw_stock"
+                              ? "如 0.3"
+                              : "如 0.05"
+                        }
                         value={item.sell_tax_rate}
                         disabled={busy}
                         ariaLabel={`${marketLabel(market)}卖出税费率`}

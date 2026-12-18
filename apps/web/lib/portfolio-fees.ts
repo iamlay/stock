@@ -1,6 +1,7 @@
+import { isTaiwanCode } from "./markets";
 import type { Kind } from "./portfolio-positions";
 
-export type MarketKey = "a_share" | "etf";
+export type MarketKey = "a_share" | "etf" | "tw_stock" | "tw_etf";
 
 export type MarketFeeConfig = {
   buy_fee_rate: string | null;
@@ -15,9 +16,16 @@ export type MarketFeeConfig = {
 export type FeeSettings = {
   a_share: MarketFeeConfig;
   etf: MarketFeeConfig;
+  tw_stock: MarketFeeConfig;
+  tw_etf: MarketFeeConfig;
 };
 
-export const FEE_MARKETS: readonly MarketKey[] = ["a_share", "etf"] as const;
+export const FEE_MARKETS: readonly MarketKey[] = [
+  "a_share",
+  "etf",
+  "tw_stock",
+  "tw_etf",
+] as const;
 
 export function defaultMarketFeeConfig(): MarketFeeConfig {
   return {
@@ -35,6 +43,8 @@ export function defaultFeeSettings(): FeeSettings {
   return {
     a_share: defaultMarketFeeConfig(),
     etf: defaultMarketFeeConfig(),
+    tw_stock: defaultMarketFeeConfig(),
+    tw_etf: defaultMarketFeeConfig(),
   };
 }
 
@@ -73,6 +83,12 @@ export function marketForInstrument(
   instrumentType?: string | null,
   code?: string | null,
 ): MarketKey {
+  if (isTaiwanCode(code)) {
+    if (instrumentType === "etf") return "tw_etf";
+    if (instrumentType === "stock") return "tw_stock";
+    if (code && /^00\d{2,4}[A-Z]?\./i.test(code.trim())) return "tw_etf";
+    return "tw_stock";
+  }
   if (instrumentType === "etf") return "etf";
   if (instrumentType === "stock") return "a_share";
   if (code && /^(51|52|56|58|159)\d{3}$/.test(code.trim())) return "etf";
@@ -80,7 +96,16 @@ export function marketForInstrument(
 }
 
 export function marketLabel(market: MarketKey): string {
-  return market === "etf" ? "场内 ETF" : "A 股";
+  switch (market) {
+    case "etf":
+      return "场内 ETF";
+    case "tw_stock":
+      return "台股个股";
+    case "tw_etf":
+      return "台股 ETF";
+    default:
+      return "A 股";
+  }
 }
 
 export function isMarketFeeEnabled(cfg: MarketFeeConfig): boolean {
@@ -154,7 +179,7 @@ export function computeAutoTradeFee(
   if (kind === "sell") {
     const rateScaled = parseNonNegativeScaled(cfg.sell_fee_rate);
     const taxScaled =
-      market === "a_share" ? parseNonNegativeScaled(cfg.sell_tax_rate) : null;
+      market !== "etf" ? parseNonNegativeScaled(cfg.sell_tax_rate) : null;
     if (rateScaled == null && taxScaled == null && minScaled == null) return null;
     let commission14 = 0n;
     if (rateScaled != null || (minScaled != null && taxScaled == null)) {

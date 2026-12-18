@@ -4,6 +4,7 @@ import Link from "next/link";
 import { EtfTable } from "@/components/etf-table";
 import { EtfSortSelect } from "@/components/etf-sort-select";
 import { fetchEtfs, toEtf } from "@/lib/api";
+import { parseMarket } from "@/lib/markets";
 import { categories, etfs, type EtfCategory } from "@/lib/mock";
 
 export const metadata: Metadata = { title: "ETF 数据" };
@@ -12,20 +13,27 @@ export const revalidate = 1800;
 export default async function EtfListPage({
   searchParams,
 }: {
-  searchParams: Promise<{ category?: string; q?: string; page?: string; sort?: string }>;
+  searchParams: Promise<{ category?: string; q?: string; page?: string; sort?: string; market?: string }>;
 }) {
-  const { category, q, page, sort: rawSort } = await searchParams;
-  const active = categories.includes(category as EtfCategory) ? (category as EtfCategory) : null;
+  const { category, q, page, sort: rawSort, market: rawMarket } = await searchParams;
+  const market = parseMarket(rawMarket);
+  const twCategories: readonly EtfCategory[] = ["高股息", "市值型", "債券型"];
+  const allowedCategories = market === "TW" ? twCategories : categories;
+  const active = allowedCategories.includes(category as EtfCategory)
+    ? (category as EtfCategory)
+    : null;
   const term = (q ?? "").trim().toLowerCase();
   const pageNum = Math.max(1, Number(page) || 1);
   const sort = ["aum", "change", "yield", "code"].includes(rawSort ?? "")
     ? rawSort!
-    : "aum";
+    : market === "TW"
+      ? "yield"
+      : "aum";
   const PAGE_SIZE = 20;
 
-  const apiEtfs = await fetchEtfs();
+  const apiEtfs = await fetchEtfs(market);
   const live = Boolean(apiEtfs && apiEtfs.length > 0);
-  const all = apiEtfs && apiEtfs.length > 0 ? apiEtfs.map(toEtf) : etfs;
+  const all = apiEtfs && apiEtfs.length > 0 ? apiEtfs.map(toEtf) : market === "TW" ? [] : etfs;
   const filtered = all
     .filter((etf) => (active ? etf.category === active : true))
     .filter((etf) =>

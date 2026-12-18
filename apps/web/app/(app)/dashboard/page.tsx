@@ -5,6 +5,7 @@ import { EtfTable } from "@/components/etf-table";
 import { CategoryHeatChart } from "@/components/category-heat-chart";
 import { fetchEtfs, fetchIndustries, fetchOverview, fetchStrategySummaries, toEtf } from "@/lib/api";
 import { etfs, strategies } from "@/lib/mock";
+import { parseMarket } from "@/lib/markets";
 import { fmtPct } from "@/lib/format";
 
 export const metadata: Metadata = { title: "今日市场" };
@@ -17,12 +18,18 @@ const fallbackStats = [
   { label: "股债利差", value: "5.42%", hint: "近 5 年 72% 分位" },
 ];
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ market?: string }>;
+}) {
+  const { market: rawMarket } = await searchParams;
+  const market = parseMarket(rawMarket);
   const [apiEtfs, overview, strategySummary, industries] = await Promise.all([
-    fetchEtfs(),
-    fetchOverview(),
-    fetchStrategySummaries("510300"),
-    fetchIndustries(),
+    fetchEtfs(market),
+    fetchOverview(market),
+    fetchStrategySummaries(market === "TW" ? "00878.TW" : "510300"),
+    fetchIndustries(undefined, market),
   ]);
   const live = Boolean(apiEtfs?.length && overview && !overview.demo);
   const list = apiEtfs && apiEtfs.length > 0 ? apiEtfs.map(toEtf) : etfs;

@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
 
 import { AuthNavActions } from "@/components/auth-nav";
 import { AppNav, Logo, MobileBottomNav } from "@/components/chrome";
 import { AppleLogoIcon } from "@/components/ios-app-actions";
 import { IosAppPromoBanner } from "@/components/ios-app-promo-banner";
+import { MarketSwitcher } from "@/components/market-switcher";
 import { IOS_APP_META } from "@/lib/ios-app";
 
 export default function AppLayout({ children }: { children: ReactNode }) {
@@ -20,6 +21,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           <div className="ml-1 hidden h-5 w-px shrink-0 bg-line md:block" />
           <AppNav />
           <div className="ml-auto flex shrink-0 items-center gap-2">
+            <Suspense fallback={null}>
+              <MarketSwitcher />
+            </Suspense>
             <Link
               href="/app"
               title={`下载「${IOS_APP_META.name}」iOS 客户端（${IOS_APP_META.regionBadge}）`}

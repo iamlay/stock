@@ -1,3 +1,4 @@
+import { currencySymbol } from "./markets";
 import type { Basis } from "./portfolio-positions";
 
 export const shortBasis: Record<Basis, string> = {
@@ -23,7 +24,8 @@ export function displayNumber(
 export const displayMoney = (
   value: string | null | undefined,
   compact = false,
-) => (value == null ? "—" : `¥${displayNumber(value, 2, compact)}`);
+  currency = "CNY",
+) => (value == null ? "—" : `${currencySymbol(currency)}${displayNumber(value, 2, compact)}`);
 export const displayPercent = (value: string | null | undefined) =>
   value == null ? "—" : `${displayNumber(value, 2)}%`;
 

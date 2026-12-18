@@ -9,6 +9,7 @@ import {
   portfolioRequest, PortfolioRequestError, validPortfolioPolicy,
   type PortfolioPolicy, type PortfolioAccount, type PortfolioList,
 } from "@/lib/portfolio";
+import { currencyName, type CurrencyCode } from "@/lib/markets";
 import { getToken } from "@/lib/auth";
 
 const button = "rounded-sm border border-line px-4 py-2 text-sm disabled:opacity-50 hover:border-jade";
@@ -28,6 +29,9 @@ export function PortfolioPanel({ selectedCode, initialView }: { selectedCode?: s
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
+  const [newCurrency, setNewCurrency] = useState<CurrencyCode>("CNY");
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+  const [creatingAdditional, setCreatingAdditional] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -37,7 +41,8 @@ export function PortfolioPanel({ selectedCode, initialView }: { selectedCode?: s
   const generation = useRef(0);
   const operation = useRef(0);
   const sessionToken = useRef<string | null>(null);
-  const account = list?.items[0] ?? null;
+  const account =
+    list?.items.find((item) => item.id === selectedAccountId) ?? list?.items[0] ?? null;
 
   const fail = useCallback((err: unknown) => {
     setError(err instanceof Error ? err.message : "操作失败，请稍后重试。");
@@ -62,7 +67,13 @@ export function PortfolioPanel({ selectedCode, initialView }: { selectedCode?: s
       if (token !== getToken()) { window.location.replace(portfolioPath); return; }
       if (accountResult.status === "rejected") throw accountResult.reason;
       const accounts = accountResult.value;
-      setList(accounts); setName(accounts.items[0]?.name ?? ""); sessionToken.current = token;
+      setList(accounts);
+      const nextAcc =
+        accounts.items.find((item) => item.id === selectedAccountId) ?? accounts.items[0] ?? null;
+      setSelectedAccountId(nextAcc?.id ?? null);
+      setName(nextAcc?.name ?? "");
+      setCreatingAdditional(false);
+      sessionToken.current = token;
       if (policyResult.status === "fulfilled" && validPortfolioPolicy(policyResult.value)) {
         setPolicy(policyResult.value);
       } else {
@@ -132,11 +143,15 @@ export function PortfolioPanel({ selectedCode, initialView }: { selectedCode?: s
   function create(event: FormEvent) {
     event.preventDefault();
     if (!policy || !accepted || !name.trim() || busy) return;
-    void mutate(() => portfolioRequest("/accounts", { method: "POST", body: JSON.stringify({
-      name: name.trim(), currency: "CNY", consent: {
-        accepted: true, version: policy.policy.version, sha256: policy.sha256,
-      },
-    }) }), "私人账本已建立，可以录入期初持仓和买卖流水。");
+    void mutate(async () => {
+      const created = await portfolioRequest<PortfolioAccount>("/accounts", { method: "POST", body: JSON.stringify({
+        name: name.trim(), currency: newCurrency, consent: {
+          accepted: true, version: policy.policy.version, sha256: policy.sha256,
+        },
+      }) });
+      setSelectedAccountId(created.id);
+      setCreatingAdditional(false);
+    }, "私人账本已建立，可以录入期初持仓和买卖流水。");
   }
 
   function update(patch: { name?: string; is_archived?: boolean }) {
@@ -182,7 +197,48 @@ export function PortfolioPanel({ selectedCode, initialView }: { selectedCode?: s
     {error ? <p role="alert" className="rounded-sm border border-loss/30 p-3 text-sm text-loss">{error}</p> : null}
     {message ? <p role="status" className="text-sm text-jade-deep">{message}</p> : null}
     {selectedCode && !loading ? <button type="button" className={button} disabled={busy} onClick={() => { if (confirmDraftExit()) void load(); }}>刷新</button> : null}
-    {!loading && list && !account ? <section className="card space-y-4 p-5 sm:p-6">
+    {!selectedCode && !loading && list && list.items.length > 0 ? (
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        {list.items.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (!confirmDraftExit()) return;
+              setSelectedAccountId(item.id);
+              setName(item.name);
+              setCreatingAdditional(false);
+              setDeleting(false);
+              setConfirmDelete("");
+            }}
+            className={`rounded-full border px-3 py-1.5 font-medium transition-colors ${
+              account?.id === item.id
+                ? "border-jade bg-jade text-paper"
+                : "border-line bg-surface text-ink-soft hover:border-jade/60"
+            }`}
+          >
+            {item.name} · {item.currency}
+          </button>
+        ))}
+        {list.create_enabled && list.items.length < list.account_limit ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setCreatingAdditional((v) => !v);
+              setName("");
+              setNewCurrency("TWD");
+              setAccepted(false);
+            }}
+            className="rounded-full border border-dashed border-jade/50 px-3 py-1.5 font-medium text-jade-deep hover:bg-jade-soft/50"
+          >
+            {creatingAdditional ? "取消新建" : "+ 新建账本"}
+          </button>
+        ) : null}
+      </div>
+    ) : null}
+    {!loading && list && (!account || creatingAdditional) ? <section className="card space-y-4 p-5 sm:p-6">
       {!list.create_enabled ? <p className="text-sm text-muted">私人账本正在内测，暂未开放创建。已有账本仍可查看、维护、导出和删除。</p> : policy ? <>
         <h2 className="font-medium">{policy.policy.title}</h2>
         <p className="break-all text-xs text-muted">版本：{policy.policy.version}</p>
@@ -195,10 +251,20 @@ export function PortfolioPanel({ selectedCode, initialView }: { selectedCode?: s
             <input type="checkbox" checked={accepted} onChange={(event) => { setAccepted(event.target.checked); if (!event.target.checked) setName(""); }} className="mt-1" disabled={busy} />
             我已阅读以上数据说明，自愿建立私人账本并保存确认记录。
           </label>
-          {accepted ? <label className="block space-y-2 text-sm"><span>账本名称</span>
-            <input value={name} onChange={(event) => setName(event.target.value)} maxLength={40} required autoComplete="off" placeholder="例如：长期收息" className={input} disabled={busy} />
-          </label> : null}
-          <p className="text-xs text-muted">人民币 · 一个免费账本；归档不会释放账户数量，不需要填写真实证券账户号码。</p>
+          {accepted ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="block space-y-2 text-sm"><span>账本名称</span>
+                <input value={name} onChange={(event) => setName(event.target.value)} maxLength={40} required autoComplete="off" placeholder={newCurrency === "TWD" ? "例如：台股存股" : "例如：长期收息"} className={input} disabled={busy} />
+              </label>
+              <label className="block space-y-2 text-sm"><span>账本币种（创建后不可更改）</span>
+                <select value={newCurrency} onChange={(event) => setNewCurrency(event.target.value as CurrencyCode)} className={input} disabled={busy}>
+                  <option value="CNY">CNY · 人民币（A股）</option>
+                  <option value="TWD">TWD · 新台币（台股）</option>
+                </select>
+              </label>
+            </div>
+          ) : null}
+          <p className="text-xs text-muted">单账户单币种 · 免费 1 个 / 会员最多 {list.account_limit} 个账本；归档不会释放账户数量，不需要填写真实证券账户号码。</p>
           <button disabled={!accepted || !name.trim() || busy} className={`${button} bg-ink text-paper`} type="submit">{busy ? "正在保存…" : "创建私人账本"}</button>
         </form>
       </> : null}
@@ -206,7 +272,7 @@ export function PortfolioPanel({ selectedCode, initialView }: { selectedCode?: s
     {!loading && account ? <PortfolioLedger key={`${account.id}:${account.version}`} account={account} selectedCode={selectedCode} initialView={initialView} policy={policy} refresh={(message) => { if (message) setMessage(message); void load(); }} authFailure={fail} /> : null}
     {!selectedCode && !loading && account ? <details className="card space-y-5 p-5 sm:p-6"><summary className="cursor-pointer text-sm">账本设置 · 名称、导出、归档与删除</summary>
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="break-all font-medium">{account.name}</h2>
-        <span className="text-xs text-muted">{account.is_archived ? "已归档" : "使用中"} · 人民币</span></div>
+        <span className="text-xs text-muted">{account.is_archived ? "已归档" : "使用中"} · {currencyName(account.currency)}（{account.currency}）</span></div>
       <form onSubmit={(event) => { event.preventDefault(); update({ name: name.trim() }); }} className="space-y-3">
         <label className="block space-y-2 text-sm"><span>修改账本名称</span>
           <input value={name} onChange={(event) => setName(event.target.value)} maxLength={40} autoComplete="off" required className={input} disabled={busy} />

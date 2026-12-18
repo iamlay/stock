@@ -92,3 +92,26 @@ test("computeAutoDividendTax calculates rounded withholding tax when enabled", (
   assert.equal(computeAutoDividendTax(settings, "a_share", "35.55"), "3.56");
   assert.equal(computeAutoDividendTax(settings, "etf", "500"), null);
 });
+
+test("Taiwan stock and ETF fee routing keeps tw_etf sell_tax_rate", () => {
+  assert.equal(marketForInstrument("etf", "00878.TW"), "tw_etf");
+  assert.equal(marketForInstrument("etf", "00687B.TWO"), "tw_etf");
+  assert.equal(marketForInstrument("stock", "2330.TW"), "tw_stock");
+  assert.equal(marketForInstrument(null, "00919.TW"), "tw_etf");
+  assert.equal(marketForInstrument(null, "2881.TW"), "tw_stock");
+
+  const settings = normalizeFeeSettings({
+    tw_etf: {
+      buy_fee_rate: "0.1425",
+      sell_fee_rate: "0.1425",
+      sell_tax_rate: "0.1",
+      min_fee: "20",
+      auto_fill_fee: true,
+    },
+  });
+  assert.equal(settings.tw_etf.sell_tax_rate, "0.1");
+  assert.equal(
+    computeAutoTradeFee(settings, "tw_etf", "sell", "1000", "100"),
+    "242.5",
+  );
+});

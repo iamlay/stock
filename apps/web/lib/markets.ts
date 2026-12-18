@@ -1,0 +1,38 @@
+export type MarketCode = "CN" | "TW";
+export type CurrencyCode = "CNY" | "TWD";
+
+export const TW_CODE_RE = /^\d{4,6}[A-Z]?\.(?:TW|TWO)$/i;
+export const MARKET_STORAGE_KEY = "stocklab_market";
+
+export function parseMarket(raw: string | string[] | null | undefined): MarketCode {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  return (val ?? "").trim().toUpperCase() === "TW" ? "TW" : "CN";
+}
+
+export function isTaiwanCode(code: string | null | undefined): boolean {
+  if (!code) return false;
+  return TW_CODE_RE.test(code.trim());
+}
+
+export function inferCurrency(code: string | null | undefined): CurrencyCode {
+  return isTaiwanCode(code) ? "TWD" : "CNY";
+}
+
+export function currencySymbol(currency: string | null | undefined): string {
+  return (currency ?? "CNY").toUpperCase() === "TWD" ? "NT$" : "¥";
+}
+
+export function currencyName(currency: string | null | undefined): string {
+  return (currency ?? "CNY").toUpperCase() === "TWD" ? "新台币" : "人民币";
+}
+
+export function marketLabel(market: MarketCode): string {
+  return market === "TW" ? "台股" : "A股";
+}
+
+export function isWorkspacePathname(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  return ["/watchlist", "/portfolio", "/income", "/notifications", "/account", "/admin"].some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}

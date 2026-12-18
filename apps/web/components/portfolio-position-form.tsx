@@ -28,6 +28,7 @@ import {
   normalizeFeeSettings,
   type FeeSettings,
 } from "@/lib/portfolio-fees";
+import { inferCurrency } from "@/lib/markets";
 import { PortfolioCostBasisDialog } from "@/components/portfolio-cost-basis-dialog";
 import { PortfolioFeeSettingsDialog } from "@/components/portfolio-fee-settings-dialog";
 import { PortfolioStockPicker } from "@/components/portfolio-stock-picker";
@@ -71,7 +72,7 @@ export function PortfolioPositionForm({
           code: initialPosition.code,
           name: initialPosition.name,
           exchange: "",
-          currency: "CNY",
+          currency: inferCurrency(initialPosition.code),
           is_active: true,
           listed_on: null,
           instrument_type: initialPosition.instrument_type,
@@ -81,7 +82,7 @@ export function PortfolioPositionForm({
             code: correction.code,
             name: correction.code,
             exchange: "",
-            currency: "CNY",
+            currency: inferCurrency(correction.code),
             is_active: true,
             listed_on: null,
           }

@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { EquityCurve } from "@/components/equity-curve";
 import { StrategyCodePicker } from "@/components/strategy-code-picker";
+import { parseMarket } from "@/lib/markets";
 import { fetchEtfs, fetchStrategySummaries } from "@/lib/api";
 import { etfs, strategies } from "@/lib/mock";
 
@@ -25,16 +26,17 @@ type StrategyCard = {
 export default async function StrategiesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ code?: string }>;
+  searchParams: Promise<{ code?: string; market?: string }>;
 }) {
   const params = await searchParams;
-  const apiEtfs = await fetchEtfs();
+  const market = parseMarket(params.market);
+  const apiEtfs = await fetchEtfs(market);
   const options =
     apiEtfs?.map((item) => ({ code: item.code, name: item.name })) ??
-    etfs.map((item) => ({ code: item.code, name: item.name }));
+    (market === "TW" ? [] : etfs.map((item) => ({ code: item.code, name: item.name })));
   const selected = options.some((item) => item.code === params.code)
     ? params.code!
-    : options[0]?.code ?? "510300";
+    : options[0]?.code ?? (market === "TW" ? "00878.TW" : "510300");
   const summary = await fetchStrategySummaries(selected);
   const live = Boolean(summary && summary.items.length > 0);
   const cards: StrategyCard[] = live

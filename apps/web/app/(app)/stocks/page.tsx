@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { parseMarket } from "@/lib/markets";
 import { fetchStocks, type StockQuery } from "@/lib/stocks";
 import { StockCard, SustainBadge } from "@/components/stock-card";
 import { StockSearchBox } from "@/components/stock-search-box";
@@ -44,6 +45,7 @@ export default async function StocksPage({
   const minYieldRaw = one(params.min_yield);
   const minYield = minYieldRaw ? Number(minYieldRaw) : undefined;
   const includeSt = one(params.include_st) === "true";
+  const market = parseMarket(params.market);
   const page = Math.max(1, Number(one(params.page)) || 1);
 
   const query: StockQuery = {
@@ -53,6 +55,7 @@ export default async function StocksPage({
     industry: industry || undefined,
     min_yield: Number.isFinite(minYield) ? minYield : undefined,
     include_st: includeSt,
+    market,
     page,
     page_size: 20,
   };
@@ -60,6 +63,7 @@ export default async function StocksPage({
 
   function pageHref(target: number): string {
     const search = new URLSearchParams();
+    if (market !== "CN") search.set("market", market);
     if (sort !== "dividend_yield_ttm") search.set("sort", sort);
     if (order !== "desc") search.set("order", order);
     if (q) search.set("q", q);

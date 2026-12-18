@@ -515,13 +515,18 @@ export async function clientFallbackDcaBacktest(
   code: string,
   params: { years: number; annual_amount: number; drip_ratio: number },
 ): Promise<StockDcaBacktestResult> {
+  const isTw = /^\d{4,6}[A-Z]?\.(?:TW|TWO)$/i.test(code.trim());
   const [stock, klineRes] = await Promise.all([
     fetchPublicStockDetailClient(code),
-    fetch(`/api/stock-kline?code=${encodeURIComponent(code)}&years=${params.years}`, {
-      cache: "no-store",
-    })
-      .then((r) => (r.ok ? (r.json() as Promise<{ bars: { date: string; close: number }[] }>) : null))
-      .catch(() => null),
+    isTw
+      ? Promise.resolve(null)
+      : fetch(`/api/stock-kline?code=${encodeURIComponent(code)}&years=${params.years}`, {
+          cache: "no-store",
+        })
+          .then((r) =>
+            r.ok ? (r.json() as Promise<{ bars: { date: string; close: number }[] }>) : null,
+          )
+          .catch(() => null),
   ]);
 
   const barMap = new Map<string, number>();

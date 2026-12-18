@@ -10,7 +10,7 @@ export type PortfolioPolicy = {
   sha256: string;
 };
 export type PortfolioAccount = {
-  id: string; name: string; currency: "CNY"; is_archived: boolean; version: number;
+  id: string; name: string; currency: "CNY" | "TWD"; is_archived: boolean; version: number;
   created_at: string; updated_at: string; fee_settings?: FeeSettings;
 };
 export type PortfolioList = { items: PortfolioAccount[]; create_enabled: boolean; account_limit: number };

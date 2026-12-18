@@ -26,6 +26,11 @@ export type ApiEtf = {
   dividend_yield: number | null;
   quote_time: string | null;
   group_name?: string;
+  market?: string;
+  currency?: string;
+  exchange?: string;
+  lot_size?: number;
+  dividend_freq?: string | null;
 };
 
 export type ApiEtfDetail = ApiEtf & {
@@ -203,11 +208,15 @@ export function toEtf(item: ApiEtf): Etf {
     ma20: item.ma20,
     maxDrawdown: item.max_drawdown_1y,
     turnover: item.turnover,
+    market: item.market,
+    currency: item.currency,
+    dividendFreq: item.dividend_freq,
   };
 }
 
-export async function fetchEtfs(): Promise<ApiEtf[] | null> {
-  return fetchJson<ApiEtf[]>("/api/v1/etfs");
+export async function fetchEtfs(market: "CN" | "TW" | "ALL" = "CN"): Promise<ApiEtf[] | null> {
+  const qs = market === "CN" ? "" : `?market=${market}`;
+  return fetchJson<ApiEtf[]>(`/api/v1/etfs${qs}`);
 }
 
 export async function fetchEtf(code: string): Promise<ApiEtfDetail | null> {
@@ -241,15 +250,18 @@ export async function fetchStrategySummaries(
   }
 }
 
-export async function fetchOverview(): Promise<ApiOverview | null> {
-  return fetchJson<ApiOverview>("/api/v1/market/overview");
+export async function fetchOverview(market: "CN" | "TW" | "ALL" = "CN"): Promise<ApiOverview | null> {
+  const qs = market === "CN" ? "" : `?market=${market}`;
+  return fetchJson<ApiOverview>(`/api/v1/market/overview${qs}`);
 }
 
 export async function fetchIndustries(
   revalidateSeconds = MARKET_REVALIDATE_SECONDS,
+  market: "CN" | "TW" | "ALL" = "CN",
 ): Promise<ApiIndustry[] | null> {
+  const qs = market === "CN" ? "" : `?market=${market}`;
   const data = await fetchJson<ApiIndustryList>(
-    "/api/v1/market/industries",
+    `/api/v1/market/industries${qs}`,
     revalidateSeconds,
   );
   return data?.items ?? null;

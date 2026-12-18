@@ -7,7 +7,10 @@ export type EtfCategory =
   | "债券"
   | "商品"
   | "货币"
-  | "策略";
+  | "策略"
+  | "高股息"
+  | "市值型"
+  | "債券型";
 
 export type Etf = {
   code: string;
@@ -21,6 +24,9 @@ export type Etf = {
   ma20?: number | null;
   maxDrawdown?: number | null;
   turnover?: number | null;
+  market?: string;
+  currency?: string;
+  dividendFreq?: string | null;
 };
 
 export type IndexQuote = {

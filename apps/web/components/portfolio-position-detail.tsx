@@ -16,6 +16,7 @@ import {
   displayPercent,
   displayQuantity,
 } from "@/lib/portfolio-display";
+import { currencyName, isTaiwanCode } from "@/lib/markets";
 import { computeFifoDividendTaxQuota } from "@/lib/portfolio-fifo-tax";
 import {
   amount,
@@ -350,7 +351,8 @@ export function PortfolioPositionDetail({
       ),
     );
 
-  const fifoTax = computeFifoDividendTaxQuota(p, entries);
+  const isTw = isTaiwanCode(p.code);
+  const fifoTax = isTw ? null : computeFifoDividendTaxQuota(p, entries);
   const tradeCount = entries.filter(
     (e) => e.active && e.code === p.code && e.kind !== "preference" && e.kind !== "reversal",
   ).length;
@@ -371,10 +373,16 @@ export function PortfolioPositionDetail({
           </div>
           <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
             <span className="rounded border border-jade/25 bg-jade-soft px-2 py-0.5 font-medium text-jade-deep">
-              {p.instrument_type === "etf" ? "场内ETF" : "A股"}
+              {isTw
+                ? p.instrument_type === "etf"
+                  ? "台股ETF"
+                  : "台股"
+                : p.instrument_type === "etf"
+                  ? "场内ETF"
+                  : "A股"}
             </span>
             <span className="rounded border border-line bg-surface px-2 py-0.5">
-              人民币
+              {currencyName(isTw ? "TWD" : "CNY")}
             </span>
             {p.industry ? (
               <span className="rounded border border-line bg-surface px-2 py-0.5">
@@ -774,8 +782,24 @@ export function PortfolioPositionDetail({
         </p>
       </section>
 
-      {/* A-Share FIFO Dividend Tax-Free Sellable Shares */}
-      {!closed ? (
+      {/* A-Share FIFO Dividend Tax-Free Sellable Shares (or TW guidance) */}
+      {!closed && isTw ? (
+        <section className={card}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-sm font-medium">
+              <span className="text-amber">
+                <IconShield />
+              </span>
+              <span>台股股利税费参考</span>
+            </h2>
+            <span className="text-xs text-muted">仅供参考</span>
+          </div>
+          <p className="mt-3 rounded-lg bg-amber-soft/35 px-3.5 py-2.5 text-xs leading-5 text-ink-soft">
+            台股不适用 A 股 FIFO 差异化红利税。单笔现金股利达 NT$20,000（含）以上时，请留意 2.11% 二代健保补充保费，可在登记收息时手动填写实际扣税金额。
+          </p>
+        </section>
+      ) : null}
+      {!closed && fifoTax ? (
         <section className={card}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-1.5 text-sm font-medium">
