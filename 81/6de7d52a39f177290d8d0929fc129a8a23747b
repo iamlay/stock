@@ -1,0 +1,18 @@
+apps/api/tests/test_stock_etl.py
+  h_523b24c2ba7179 7,748-798
+etl/cli.py
+  h_523b24c2ba7179 354-359,362-371,380,382
+etl/stocks.py
+  h_523b24c2ba7179 5,671-672,734,756-757,762,786,793-805
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "816de7d52a39f177290d8d0929fc129a8a23747b",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
