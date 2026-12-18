@@ -1,0 +1,14 @@
+apps/web/components/income-home.tsx
+  h_523b24c2ba7179 22-26,69-72,366-387,391-393,395-416
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c8f8859e7644cc407ceaf594975becf529d522a4",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
