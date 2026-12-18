@@ -1,0 +1,20 @@
+apps/api/tests/test_stock_etl.py
+  h_523b24c2ba7179 1,7-8,570,585-746
+etl/cli.py
+  h_523b24c2ba7179 365-367,370,372-374,377-381
+etl/sources/tencent.py
+  h_523b24c2ba7179 5,14-16,79-82,87,91-94,99-102,116,118-119,122-123,125-131
+etl/stocks.py
+  h_523b24c2ba7179 4,7,25-30,49-55,556-599,606-607,609,611-619,648,666-669,671,689-696,715-730,741-750,752-764,766-778,781-787,796-797
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fe88684a4efa9cde401de1cd8aabc45842bcde2b",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
