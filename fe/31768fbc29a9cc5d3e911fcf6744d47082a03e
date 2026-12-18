@@ -1,0 +1,34 @@
+apps/api/app/api/v1/portfolio.py
+  h_523b24c2ba7179 13-21,29,301-309,314,378,551
+apps/api/app/api/v1/watchlist.py
+  h_523b24c2ba7179 16,22
+apps/api/tests/test_tw_market.py
+  h_523b24c2ba7179 5,12,18,26,77-125
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/[receiptId]/edit/page.tsx
+  h_523b24c2ba7179 5,20
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/add/page.tsx
+  h_523b24c2ba7179 5,20
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/archive/page.tsx
+  h_523b24c2ba7179 8,28
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/backfill/page.tsx
+  h_523b24c2ba7179 5,21
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/page.tsx
+  h_523b24c2ba7179 5,20
+apps/web/app/(app)/(workspace)/portfolio/[code]/page.tsx
+  h_523b24c2ba7179 4,18
+apps/web/app/(app)/(workspace)/portfolio/[code]/transactions/page.tsx
+  h_523b24c2ba7179 5,20
+apps/web/lib/markets.ts
+  h_523b24c2ba7179 4,8-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fe31768fbc29a9cc5d3e911fcf6744d47082a03e",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
