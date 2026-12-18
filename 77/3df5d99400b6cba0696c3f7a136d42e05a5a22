@@ -1,0 +1,38 @@
+apps/api/app/api/v1/stocks.py
+  h_523b24c2ba7179 461,464-471,474,498,508,581,598,678,690
+apps/api/tests/test_tw_market.py
+  h_523b24c2ba7179 16-22,224-255
+apps/web/app/(app)/stocks/bollinger/page.tsx
+  h_523b24c2ba7179 7,103,110,121,145,158,184
+apps/web/app/(app)/stocks/financial/page.tsx
+  h_523b24c2ba7179 7,117,124,135,159,172,198,211-220
+apps/web/app/(app)/stocks/grid/page.tsx
+  h_523b24c2ba7179 8,73,81,93,118,131,169
+apps/web/app/(app)/stocks/industry/[industry]/page.tsx
+  h_523b24c2ba7179 6,15,50-52,56,90-94
+apps/web/app/(app)/stocks/industry/page.tsx
+  h_523b24c2ba7179 5,14,16-23,32-34,36-38,51
+apps/web/app/(app)/stocks/page.tsx
+  h_523b24c2ba7179 94
+apps/web/components/market-switcher.tsx
+  h_523b24c2ba7179 7,43-47,54
+apps/web/components/stock-search-box.tsx
+  h_523b24c2ba7179 6,9,25,33,48
+apps/web/components/stock-section-tabs.tsx
+  h_523b24c2ba7179 3-4,13-19,25
+apps/web/lib/markets.ts
+  h_523b24c2ba7179 33-59
+apps/web/lib/stocks.ts
+  h_523b24c2ba7179 1-2,233,251,280,307-308,332-333,336-337,339
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "773df5d99400b6cba0696c3f7a136d42e05a5a22",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
