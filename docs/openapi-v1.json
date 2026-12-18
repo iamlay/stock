@@ -5717,7 +5717,7 @@
             "title": "Custom"
           },
           "forecast": {
-            "default": "skip",
+            "default": "12",
             "enum": [
               "skip",
               "12",
@@ -9155,6 +9155,115 @@
           "updated_at"
         ],
         "title": "WatchlistStockOut",
+        "type": "object"
+      },
+      "WatchlistTargetDeleteOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "removed"
+        ],
+        "title": "WatchlistTargetDeleteOut",
+        "type": "object"
+      },
+      "WatchlistTargetOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "price",
+              "yield"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "target_price": {
+            "title": "Target Price",
+            "type": "number"
+          },
+          "target_yield_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Yield Pct"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "mode",
+          "target_price",
+          "updated_at"
+        ],
+        "title": "WatchlistTargetOut",
+        "type": "object"
+      },
+      "WatchlistTargetUpsertIn": {
+        "properties": {
+          "mode": {
+            "default": "price",
+            "enum": [
+              "price",
+              "yield"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Note",
+            "type": "string"
+          },
+          "target_price": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000.0,
+            "title": "Target Price",
+            "type": "number"
+          },
+          "target_yield_pct": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Yield Pct"
+          }
+        },
+        "required": [
+          "target_price"
+        ],
+        "title": "WatchlistTargetUpsertIn",
         "type": "object"
       }
     },
@@ -15578,6 +15687,138 @@
         "summary": "加入自选",
         "tags": [
           "watchlist"
+        ]
+      }
+    },
+    "/api/v1/watchlist-targets": {
+      "get": {
+        "operationId": "list_watchlist_targets_api_v1_watchlist_targets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WatchlistTargetOut"
+                  },
+                  "title": "Response List Watchlist Targets Api V1 Watchlist Targets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "我的心选买点/目标息率列表",
+        "tags": [
+          "watchlist-targets"
+        ]
+      }
+    },
+    "/api/v1/watchlist-targets/{code}": {
+      "delete": {
+        "operationId": "delete_watchlist_target_api_v1_watchlist_targets__code__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistTargetDeleteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "删除心选买点/目标息率",
+        "tags": [
+          "watchlist-targets"
+        ]
+      },
+      "put": {
+        "operationId": "upsert_watchlist_target_api_v1_watchlist_targets__code__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchlistTargetUpsertIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistTargetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "新增或更新心选买点/目标息率",
+        "tags": [
+          "watchlist-targets"
         ]
       }
     },

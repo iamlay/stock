@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { PortfolioPanel } from "@/components/portfolio-panel";
 
 export const metadata: Metadata = {
-  title: "交易明细",
+  title: "买卖记录",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };

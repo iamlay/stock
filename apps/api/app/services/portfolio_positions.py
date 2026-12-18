@@ -372,6 +372,7 @@ def _instrument_industry_and_etf_yield(session, stock: Instrument | None, code: 
         etf_prof = session.get(EtfProfile, code)
         label = f"{etf_prof.category}ETF" if etf_prof and etf_prof.category else "场内ETF"
         idx_yield = None
+        yield_pct = None
         if etf_prof and etf_prof.valuation_index:
             val = session.scalar(
                 select(IndexValuation)
@@ -381,9 +382,18 @@ def _instrument_industry_and_etf_yield(session, stock: Instrument | None, code: 
             )
             if val and val.dividend_yield is not None and val.dividend_yield > 0:
                 idx_yield = Decimal(val.dividend_yield)
-        return label, idx_yield
+            if val and val.pe_percentile is not None:
+                # Lower PE percentile => cheaper valuation => higher value temperature
+                yield_pct = round(max(0.0, min(100.0, (1.0 - float(val.pe_percentile)) * 100.0)), 1)
+        return label, idx_yield, yield_pct
     prof = session.get(StockProfile, code)
-    return (prof.industry if prof and prof.industry else "其他行业"), None
+    metric = session.get(StockMetric, code)
+    stock_yield_pct = (
+        float(metric.yield_percentile)
+        if metric and metric.yield_percentile is not None
+        else None
+    )
+    return (prof.industry if prof and prof.industry else "其他行业"), None, stock_yield_pct
 
 
 def position_preferences(rows):
@@ -423,13 +433,14 @@ def _holdings(session, user_id, account_id):
     for p in positions:
         stock = session.get(Instrument, p["code"])
         inst_type = stock.type if stock else "stock"
-        industry_label, etf_idx_yield = _instrument_industry_and_etf_yield(
+        industry_label, etf_idx_yield, yield_percentile = _instrument_industry_and_etf_yield(
             session, stock, p["code"]
         )
         p.update(
             name=stock.name if stock else p["code"],
             instrument_type=inst_type,
             industry=industry_label,
+            yield_percentile=yield_percentile,
             preferences=prefs.get(p["code"], DEFAULT_PREFS),
         )
         quote = quote_reference(session, p["code"])

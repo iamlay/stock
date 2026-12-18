@@ -42,12 +42,15 @@ export function DividendArchiveStockSwitcher({
     <div className="relative">
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
-          <span
+          <svg
+            viewBox="0 0 20 20"
+            fill="none"
             aria-hidden="true"
-            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-muted"
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
           >
-            🔍
-          </span>
+            <circle cx="9" cy="9" r="5.5" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M13.2 13.2L17 17" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
           <input
             type="search"
             value={query}

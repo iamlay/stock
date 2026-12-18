@@ -104,7 +104,7 @@ export function PortfolioDividendRecords({ code }: { code: string }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs text-muted">分红记录</p>
+          <p className="text-xs text-muted">到账分红</p>
           <h1 className="mt-1 font-serif text-2xl">
             {code} {name}
           </h1>
@@ -141,7 +141,7 @@ export function PortfolioDividendRecords({ code }: { code: string }) {
                     </span>
                   ) : row.source === "backfill" ? (
                     <span className="ml-2 rounded-full bg-amber-soft px-2 py-0.5 text-[10px] text-amber">
-                      回溯
+                      补录
                     </span>
                   ) : (
                     <span className="ml-2 rounded-full bg-paper px-2 py-0.5 text-[10px] text-ink-soft">
@@ -184,8 +184,7 @@ export function PortfolioDividendRecords({ code }: { code: string }) {
         </div>
       ) : (
         <div className="card p-10 text-center">
-          <p className="text-2xl">💰</p>
-          <p className="mt-3 text-sm text-muted">暂无分红记录</p>
+          <p className="text-sm text-muted">还没有登记过到账分红</p>
           <Link
             href={`/portfolio/${code}/dividends/add`}
             className="mt-4 inline-block rounded-xl bg-ink px-4 py-2.5 text-sm text-paper"

@@ -110,6 +110,7 @@ export type Position = {
   active_cost_yield?: string | null;
   weighted_cost_yield?: string | null;
   cost_yields?: Record<Exclude<Basis, "unknown">, string | null>;
+  yield_percentile?: number | null;
   closed_cycles: {
     cycle_id: string;
     realized_pnl: string | null;

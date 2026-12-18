@@ -38,9 +38,8 @@ export function PortfolioMetricHelpDialog({
       {topic === "payback" ? (
         <div>
           <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-surface/95 px-5 py-4 backdrop-blur">
-            <h3 className="flex items-center gap-2 font-serif text-lg font-medium">
-              <span aria-hidden="true">📈</span>
-              <span>分红回本进度</span>
+            <h3 className="font-serif text-lg font-medium">
+              <span>分红回本进度说明</span>
             </h3>
             <button
               type="button"
@@ -86,9 +85,8 @@ export function PortfolioMetricHelpDialog({
       {topic === "cost_yield" ? (
         <div>
           <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-surface/95 px-5 py-4 backdrop-blur">
-            <h3 className="flex items-center gap-2 font-serif text-lg font-medium">
-              <span aria-hidden="true">🌱</span>
-              <span>成本息率</span>
+            <h3 className="font-serif text-lg font-medium">
+              <span>成本息率说明</span>
             </h3>
             <button
               type="button"
@@ -119,9 +117,8 @@ export function PortfolioMetricHelpDialog({
       {topic === "price_yield" ? (
         <div>
           <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-surface/95 px-5 py-4 backdrop-blur">
-            <h3 className="flex items-center gap-2 font-serif text-lg font-medium">
-              <span aria-hidden="true">💹</span>
-              <span>股价息率</span>
+            <h3 className="font-serif text-lg font-medium">
+              <span>股价息率说明</span>
             </h3>
             <button
               type="button"
@@ -152,9 +149,8 @@ export function PortfolioMetricHelpDialog({
       {topic === "holding_days" ? (
         <div>
           <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-surface/95 px-5 py-4 backdrop-blur">
-            <h3 className="flex items-center gap-2 font-serif text-lg font-medium">
-              <span aria-hidden="true">📅</span>
-              <span>持股天数</span>
+            <h3 className="font-serif text-lg font-medium">
+              <span>持股天数说明</span>
             </h3>
             <button
               type="button"
@@ -184,9 +180,8 @@ export function PortfolioMetricHelpDialog({
       {topic === "dividend_reference" ? (
         <div>
           <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-surface/95 px-5 py-4 backdrop-blur">
-            <h3 className="flex items-center gap-2 font-serif text-lg font-medium">
-              <span aria-hidden="true">📊</span>
-              <span>分红参考口径说明</span>
+            <h3 className="font-serif text-lg font-medium">
+              <span>年分红计算方式</span>
             </h3>
             <button
               type="button"

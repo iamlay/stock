@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { PortfolioDividendBackfill } from "@/components/portfolio-dividend-backfill";
 
 export const metadata: Metadata = {
-  title: "历史分红回溯",
+  title: "历史分红补录",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };

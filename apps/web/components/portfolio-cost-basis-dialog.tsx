@@ -30,7 +30,19 @@ export function PortfolioCostBasisDialog({
     >
       <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-surface/95 px-5 py-4 backdrop-blur">
         <h3 className="flex items-center gap-2 font-serif text-lg font-medium text-ink">
-          <span aria-hidden="true">💰</span>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-5 w-5 text-jade-deep"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M9 8.5 12 12l3-3.5M8.5 12h7M8.5 14.75h7M12 12v4.75" />
+          </svg>
           <span>成本计算方式说明</span>
         </h3>
         <button
@@ -76,7 +88,7 @@ export function PortfolioCostBasisDialog({
         </section>
 
         <section className="space-y-2">
-          <h4 className="text-base font-semibold text-ink">加权平均</h4>
+          <h4 className="text-base font-semibold text-ink">买入均价（加权平均）</h4>
           <p className="text-ink-soft">
             卖出时按当前持仓均价结转出库，卖出价格高低与现金分红均不影响剩余每股成本。成本永远
             ≥ 0。
@@ -86,16 +98,16 @@ export function PortfolioCostBasisDialog({
             <p>卖出 500 股，按均价 ¥5 出库。</p>
             <p>剩余总成本 = ¥5000 − 500 × ¥5 = ¥2500</p>
             <p className="font-semibold text-ink">
-              加权均价 = ¥2500 ÷ 500 = ¥5.00/股
+              买入均价 = ¥2500 ÷ 500 = ¥5.00/股
             </p>
           </div>
         </section>
 
-        <section className="rounded-xl border-l-4 border-amber bg-amber-soft/45 p-4 text-xs leading-6 text-ink-soft">
-          <h4 className="mb-1.5 text-sm font-semibold text-amber">选哪个好？</h4>
+        <section className="rounded-xl border-l-4 border-jade bg-jade-soft/45 p-4 text-xs leading-6 text-ink-soft">
+          <h4 className="mb-1.5 text-sm font-semibold text-jade-deep">选哪个好？</h4>
           <p>想和券商 App 一致 → 选「分红摊薄」</p>
           <p>想看高抛低吸后的真实成本，但不让分红影响 → 选「摊薄成本」</p>
-          <p>只关心买入均价 → 选「加权平均」</p>
+          <p>只关心每次买入的平均单价 → 选「买入均价」</p>
         </section>
 
         <p className="text-xs leading-5 text-muted">

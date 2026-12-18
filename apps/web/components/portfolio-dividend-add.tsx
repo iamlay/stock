@@ -205,7 +205,7 @@ export function PortfolioDividendAdd({
     <div className="mx-auto max-w-2xl space-y-5">
       <div>
         <p className="text-xs text-muted">
-          {receiptId ? "编辑分红记录" : "添加分红记录"}
+          {receiptId ? "修改到账分红" : "记一笔分红"}
         </p>
         <h1 className="mt-1 font-serif text-2xl">
           {code} {name}
@@ -327,7 +327,7 @@ export function PortfolioDividendAdd({
         href={`/portfolio/${code}/dividends`}
         className="inline-block text-sm text-jade-deep"
       >
-        ← 返回分红记录
+        ← 返回到账分红
       </Link>
 
       <dialog

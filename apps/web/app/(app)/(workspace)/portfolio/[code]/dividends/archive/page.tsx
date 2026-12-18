@@ -8,7 +8,7 @@ import { StockDcaBacktestSimulator } from "@/components/stock-dca-backtest-simul
 import { fetchStock } from "@/lib/stocks";
 
 export const metadata: Metadata = {
-  title: "个股分红档案",
+  title: "历年分红与定投试算",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };
@@ -157,9 +157,9 @@ export default async function DividendArchivePage({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-medium uppercase tracking-[0.18em] text-jade">
-            Dividend Archive
+            Dividend History
           </p>
-          <h1 className="mt-1 font-serif text-2xl">个股分红档案</h1>
+          <h1 className="mt-1 font-serif text-2xl">历年分红与定投试算</h1>
           <p className="mt-1 text-sm text-muted">
             {stock.code} {stock.name} · A股 · 人民币
           </p>

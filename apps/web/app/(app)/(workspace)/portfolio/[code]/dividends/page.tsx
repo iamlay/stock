@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { PortfolioDividendRecords } from "@/components/portfolio-dividend-records";
 
 export const metadata: Metadata = {
-  title: "分红记录",
+  title: "到账分红",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };

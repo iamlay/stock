@@ -244,15 +244,15 @@ export function PortfolioDividendBackfill({ code }: { code: string }) {
 
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl font-semibold">历史分红回溯</h1>
+          <h1 className="font-serif text-2xl font-semibold">历史分红补录</h1>
           <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-            <span className="rounded bg-amber-soft px-2 py-0.5 font-medium text-amber">
+            <span className="rounded bg-jade-soft px-2 py-0.5 font-medium text-jade-deep">
               A股
             </span>
             <span className="tnum font-medium text-ink-soft">
               {code} {name}
             </span>
-            <span className="rounded bg-amber-soft/50 px-2 py-0.5 text-amber">
+            <span className="rounded bg-paper px-2 py-0.5 text-ink-soft">
               近 {years} 年
             </span>
           </p>
@@ -279,11 +279,9 @@ export function PortfolioDividendBackfill({ code }: { code: string }) {
         </div>
       </header>
 
-      {/* Guidance Banner (Screenshot 6) */}
-      <div className="rounded-2xl border-l-4 border-jade bg-jade-soft/45 p-4 text-xs leading-6 text-jade-deep">
-        🕰️ 根据你的<strong>交易记录</strong>反推每个分红时点的持仓数量，结合历史分红数据，找出近{" "}
-        {years} 年<strong>未记录</strong>的分红。结果可修改后一键补录。
-        <strong>交易记录越完整，回溯越准确。</strong>
+      <div className="rounded-xl border-l-4 border-jade bg-jade-soft/45 p-4 text-xs leading-6 text-jade-deep">
+        系统会根据你的<strong>买卖记录</strong>自动算出每次分红除权前你持有多少股，找出近{" "}
+        {years} 年<strong>漏记的分红</strong>，核对金额后可一键批量补录。
       </div>
 
       {error ? (
@@ -312,15 +310,23 @@ export function PortfolioDividendBackfill({ code }: { code: string }) {
       ) : null}
 
       {!started ? (
-        <section className="rounded-2xl border border-line/60 bg-surface px-6 py-12 text-center">
-          <p className="text-4xl" aria-hidden="true">
-            🕰️
-          </p>
+        <section className="rounded-xl border border-line bg-surface px-6 py-12 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-jade-soft text-jade-deep">
+            <svg viewBox="0 0 20 20" fill="none" className="h-6 w-6" aria-hidden="true">
+              <path
+                d="M3.5 10a6.5 6.5 0 1 0 1.9-4.6M3.5 3.5v2.8h2.8M10 6.5v3.8l2.5 1.5"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
           <h2 className="mt-4 text-lg font-semibold">
-            回溯 {code} 近 {years} 年分红
+            查找 {code} 近 {years} 年漏记的分红
           </h2>
           <p className="mx-auto mt-2 max-w-sm text-xs leading-6 text-muted">
-            将逐一核对每个分红除权登记时点你持有的数量，与已有分红记录比对后，列出遗漏的分红。
+            逐次比对除权日的持股数与已登记的分红记录，自动列出遗漏项。
           </p>
           <button
             type="button"
@@ -328,7 +334,7 @@ export function PortfolioDividendBackfill({ code }: { code: string }) {
             onClick={() => void runScan(years)}
             className="mt-6 rounded-xl bg-ink px-8 py-3 text-sm font-medium text-paper disabled:opacity-50"
           >
-            {scanning ? "正在核对历史分红…" : "开始回溯"}
+            {scanning ? "正在查找漏记分红…" : "开始查找漏记分红"}
           </button>
         </section>
       ) : preview ? (

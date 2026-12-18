@@ -35,7 +35,7 @@ type DividendReferencesOut = {
 const EDIT_BASES: { key: Exclude<Basis, "unknown">; label: string }[] = [
   { key: "dividend", label: "分红摊薄" },
   { key: "net", label: "摊薄成本" },
-  { key: "weighted", label: "加权平均" },
+  { key: "weighted", label: "买入均价" },
 ];
 
 const FORECAST_TABS: {
@@ -301,20 +301,20 @@ export function PortfolioEditPositionPanel({
         >
           ← 返回持仓详情
         </button>
-        <h2 className="font-serif text-xl font-medium">编辑持仓</h2>
+        <h2 className="font-serif text-xl font-medium">修改持仓</h2>
         <span className="w-20" />
       </div>
 
-      {/* Top Dark Stock Header Card (Screenshot 7) */}
-      <section className="flex items-center gap-3.5 rounded-2xl bg-ink p-4 text-paper">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-paper/15 font-serif text-lg font-semibold">
+      {/* Stock Header Card */}
+      <section className="flex items-center gap-3.5 rounded-xl border border-line bg-surface p-4">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-jade-soft font-serif text-base font-semibold text-jade-deep">
           {position.name.slice(0, 1)}
         </div>
         <div className="min-w-0">
           <p className="truncate text-base font-semibold">{position.name}</p>
-          <p className="mt-1 flex items-center gap-2 text-xs text-paper/70">
-            <span className="rounded bg-amber px-1.5 py-0.5 text-[11px] font-medium text-white">
-              {position.instrument_type === "etf" ? "ETF" : "A股"}
+          <p className="mt-0.5 flex items-center gap-2 text-xs text-muted">
+            <span className="rounded bg-jade-soft px-1.5 py-0.5 text-[11px] font-medium text-jade-deep">
+              {position.instrument_type === "etf" ? "场内ETF" : "A股"}
             </span>
             <span className="tnum">{position.code}</span>
           </p>
@@ -323,13 +323,8 @@ export function PortfolioEditPositionPanel({
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Section 1: 持仓信息 */}
-        <section className="space-y-4 rounded-2xl border border-line/60 bg-surface p-5">
-          <h3 className="flex items-center gap-2 font-medium">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber text-xs text-white">
-              ✎
-            </span>
-            <span>持仓信息</span>
-          </h3>
+        <section className="space-y-4 rounded-xl border border-line bg-surface p-5">
+          <h3 className="font-medium">股数与成本</h3>
 
           <label className="block space-y-1.5 text-sm">
             <span className="text-xs text-muted">
@@ -430,19 +425,16 @@ export function PortfolioEditPositionPanel({
             }`}
           >
             {willCreateAdjustment
-              ? "ℹ️ 修改数量或成本将自动生成一笔调整记录，不影响此前历史流水审计。"
-              : "ℹ️ 未改动数量与成本数值，保存仅切换主展示口径，不会生成调整流水。"}
+              ? "修改股数或成本后，系统会自动生成一笔持仓调整记录。"
+              : "未改动股数与成本金额，保存仅更新展示方式与分红算法。"}
           </div>
         </section>
 
-        {/* Section 2: 分红参考口径 + 同步其他持仓 */}
-        <section className="space-y-4 rounded-2xl border border-line/60 bg-surface p-5">
+        {/* Section 2: 年分红算法 + 同步其他持仓 */}
+        <section className="space-y-4 rounded-xl border border-line bg-surface p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber text-xs text-white">
-                📊
-              </span>
-              <h3 className="font-medium">分红参考口径</h3>
+              <h3 className="font-medium">预计年分红算法</h3>
               <button
                 type="button"
                 onClick={() => setMetricHelp("dividend_reference")}
@@ -584,24 +576,21 @@ export function PortfolioEditPositionPanel({
               ) : null}
 
               <p className="rounded-xl bg-paper/70 px-3.5 py-2.5 text-xs text-muted">
-                ℹ️ 取最近{" "}
+                按最近{" "}
                 {forecastWindow === "12"
                   ? "1"
                   : forecastWindow === "36"
                     ? "3"
                     : "5"}{" "}
-                年的普通现金分红记录，按固定年限折算每股派息。
+                年已发放的普通现金分红总额，除以固定年数计算年均每股分红。
               </p>
             </div>
           )}
         </section>
 
         {/* Section 3: 所属分组 & 备注 */}
-        <section className="space-y-3 rounded-2xl border border-line/60 bg-surface p-5">
-          <h3 className="flex items-center gap-2 font-medium">
-            <span aria-hidden="true">🗂️</span>
-            <span>所属分组与备注</span>
-          </h3>
+        <section className="space-y-3 rounded-xl border border-line bg-surface p-5">
+          <h3 className="font-medium">分组与备注</h3>
           <label className="block space-y-1.5 text-sm">
             <span className="text-xs text-muted">所属分组（选填）</span>
             <input

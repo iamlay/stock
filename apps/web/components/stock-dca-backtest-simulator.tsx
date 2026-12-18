@@ -121,11 +121,19 @@ export function StockDcaBacktestSimulator({
     <section className="card space-y-5 p-5">
       <div>
         <h2 className="flex items-center gap-2 font-medium">
-          <span aria-hidden="true">🧪</span>
-          <span>定投回测模拟器</span>
+          <svg viewBox="0 0 20 20" fill="none" className="h-5 w-5 text-jade-deep" aria-hidden="true">
+            <path
+              d="M3 15.5h14M4.5 13l3.5-3.5 2.8 2.2 4.7-5.2"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span>历史定投试算</span>
         </h2>
         <p className="mt-1 text-xs text-muted">
-          如果过去 N 年坚持每月定投 {stockName}，并将分红复投攒股，现在会怎样？
+          按 {stockName} 真实历史股价与历年分红，算算过去每月坚持定投能攒多少股、赚多少钱
         </p>
       </div>
 
@@ -260,8 +268,8 @@ export function StockDcaBacktestSimulator({
 
           {result.drip_ratio > 0 && result.extra_shares_from_drip > 0 ? (
             <div className="rounded-xl border border-jade/25 bg-jade-soft/45 p-3.5 text-xs leading-6 text-jade-deep">
-              🌱 <strong>复利滚雪球效应：</strong>相比分红全部拿走不复投（0%），开启{" "}
-              <strong>{result.drip_ratio}% 分红再投</strong>让你额外多攒了{" "}
+              <strong>分红再买多赚了多少：</strong>相比分红全拿现金不复投（0%），把{" "}
+              <strong>{result.drip_ratio}% 分红继续买股</strong>让你多攒了{" "}
               <strong>{result.extra_shares_from_drip.toLocaleString("zh-CN")} 股</strong>
               {result.extra_value_from_drip >= 0
                 ? `，期末总资产多出 ${formatCny(result.extra_value_from_drip)}`
