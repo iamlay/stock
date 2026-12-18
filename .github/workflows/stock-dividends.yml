@@ -38,5 +38,5 @@ jobs:
         env:
           STOCKLAB_DATABASE_URL: ${{ secrets.STOCKLAB_DATABASE_URL }}
         run: |
-          python -m etl.cli stock-dividends-bulk --days "${{ inputs.days }}"
+          python -m etl.cli stock-dividends-bulk --days "${{ inputs.days || '3650' }}"
           python -m etl.cli stock-status
