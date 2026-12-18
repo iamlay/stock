@@ -1,0 +1,48 @@
+apps/api/app/services/portfolio_positions.py
+  h_523b24c2ba7179 375,385-388,390-396,436,443
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/[receiptId]/edit/page.tsx
+  h_523b24c2ba7179 7
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/add/page.tsx
+  h_523b24c2ba7179 7
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/archive/page.tsx
+  h_523b24c2ba7179 11,160,162
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/backfill/page.tsx
+  h_523b24c2ba7179 7
+apps/web/app/(app)/(workspace)/portfolio/[code]/dividends/page.tsx
+  h_523b24c2ba7179 7
+apps/web/app/(app)/(workspace)/portfolio/[code]/transactions/page.tsx
+  h_523b24c2ba7179 7
+apps/web/components/dividend-archive-stock-switcher.tsx
+  h_523b24c2ba7179 45-47,49,51-53
+apps/web/components/portfolio-cost-basis-dialog.tsx
+  h_523b24c2ba7179 33-45,91,101,106-107,110
+apps/web/components/portfolio-dividend-add.tsx
+  h_523b24c2ba7179 208,330
+apps/web/components/portfolio-dividend-backfill.tsx
+  h_523b24c2ba7179 247,249,255,282-284,313-324,326,329,337
+apps/web/components/portfolio-dividend-records.tsx
+  h_523b24c2ba7179 107,144,187
+apps/web/components/portfolio-edit-position-panel.tsx
+  h_523b24c2ba7179 38,304,308-310,315-317,326-327,428-429,433-434,437,579,585,592-593
+apps/web/components/portfolio-metric-help-dialog.tsx
+  h_523b24c2ba7179 41-42,88-89,120-121,152-153,183-184
+apps/web/components/portfolio-position-detail.tsx
+  h_523b24c2ba7179 22,36,38-44,57-160,176-178,180-181,185-190,203-225,235,238,252,259-298,301-305,318-319,323-339,346-348,352,354-359,363-364,366-377,380-382,384,391,395-396,398-399,402-407,409-410,412-428,430-448,450-456,459-510,512-513,515-529,531-535,545-566,571-620,623-642,645-707,711,721,725-742,744-748,750,752-754,756,758-760,762,764-773,777,782-785,788,792-793,798-799,804-805,810-811,819-820,827-828,830-831,833-843,847-849,851-852,854-865,868-869,871-881,885-887,889-890,892-901,910
+apps/web/components/stock-dca-backtest-simulator.tsx
+  h_523b24c2ba7179 124-133,136,271-272
+apps/web/lib/portfolio-positions.ts
+  h_523b24c2ba7179 113
+docs/openapi-v1.json
+  h_523b24c2ba7179 5720,9159-9267,15693-15824
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "821fb3166207dea25f1b70418ce20528e32e36f7",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
