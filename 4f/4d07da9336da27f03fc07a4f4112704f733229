@@ -1,0 +1,16 @@
+apps/api/app/services/portfolio_income.py
+  h_523b24c2ba7179 13,18,30,687-790,792-802,804-836,847,858-866,882-899,909-946,948-955,964-968,972-974,978,987-989
+apps/api/tests/test_portfolio_income.py
+  h_523b24c2ba7179 11,243-383
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4f4d07da9336da27f03fc07a4f4112704f733229",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
