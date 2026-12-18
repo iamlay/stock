@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 from etl.pipeline import seed_universe, sync_calendar
+from etl.sources.tw_market import TwValuation
 from etl.tw_stocks import refresh_tw_metrics, seed_tw_universe
 from etl.tw_universe import TW_ETF_UNIVERSE, TW_STOCK_UNIVERSE, TW_UNIVERSE
 from sqlalchemy import func, select, text
@@ -106,7 +107,9 @@ def test_seed_isolation_and_composite_calendar(session: Session) -> None:
     assert total_rows == 2
 
 
-def test_tw_etf_and_stock_api_market_isolation(session: Session) -> None:
+def test_tw_etf_and_stock_api_market_isolation(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     seed_tw_universe(session, codes=["00878.TW", "2330.TW"])
     seed_universe(session)
 
@@ -151,6 +154,14 @@ def test_tw_etf_and_stock_api_market_isolation(session: Session) -> None:
     )
     session.commit()
 
+    monkeypatch.setattr(
+        "etl.tw_stocks.fetch_twse_valuations",
+        lambda: {"2330": TwValuation(pe_ttm=21.27, pb=7.75)},
+    )
+    monkeypatch.setattr(
+        "etl.tw_stocks.fetch_twse_issued_shares",
+        lambda: {"2330": 25_000_000_000},
+    )
     assert refresh_tw_metrics(session, codes=["2330.TW"], as_of=today) == 1
 
     # Default market=CN hides TW ETFs
@@ -200,6 +211,9 @@ def test_tw_etf_and_stock_api_market_isolation(session: Session) -> None:
     assert tw_stocks.items[0].currency == "TWD"
     assert tw_stocks.items[0].market_code == "TW"
     assert tw_stocks.items[0].dividend_yield_ttm == 1.0
+    assert tw_stocks.items[0].pe_ttm == 21.27
+    assert tw_stocks.items[0].pb == 7.75
+    assert tw_stocks.items[0].market_cap == 255000.0
 
 
 def test_portfolio_single_currency_guard_and_tw_fees(session: Session) -> None:

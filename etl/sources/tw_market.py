@@ -20,6 +20,8 @@ FINMIND_URL = "https://api.finmindtrade.com/api/v4/data"
 TWSE_EXRIGHT_URL = "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
 TPEX_EXRIGHT_URL = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_exright_preannounce"
 TWSE_DAILY_ALL_URL = "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"
+TWSE_VALUATION_URL = "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL"
+TWSE_SHARES_URL = "https://openapi.twse.com.tw/v1/opendata/t187ap03_L"
 USER_AGENT = "Mozilla/5.0 (compatible; StockLabETL/0.1)"
 
 
@@ -357,6 +359,53 @@ def fetch_tpex_upcoming_dividends() -> dict[str, list[TwDividend]]:
         )
         grouped.setdefault(raw_code, []).append(item)
     return grouped
+
+
+@dataclass(frozen=True)
+class TwValuation:
+    pe_ttm: float | None
+    pb: float | None
+
+
+def fetch_twse_valuations() -> dict[str, TwValuation]:
+    """Fetch latest TWSE daily P/E and P/B ratios keyed by raw_code (all listed stocks)."""
+    payload = _request_json(TWSE_VALUATION_URL, timeout=30)
+    if not isinstance(payload, list):
+        return {}
+    out: dict[str, TwValuation] = {}
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        raw_code = str(row.get("Code") or "").strip()
+        if not raw_code:
+            continue
+        pe = _to_float(row.get("PEratio"))
+        pb = _to_float(row.get("PBratio"))
+        if pe <= 0 and pb <= 0:
+            continue
+        out[raw_code] = TwValuation(
+            pe_ttm=round(pe, 4) if pe > 0 else None,
+            pb=round(pb, 4) if pb > 0 else None,
+        )
+    return out
+
+
+def fetch_twse_issued_shares() -> dict[str, int]:
+    """Fetch TWSE issued common share counts keyed by raw_code (all listed companies)."""
+    payload = _request_json(TWSE_SHARES_URL, timeout=30)
+    if not isinstance(payload, list):
+        return {}
+    out: dict[str, int] = {}
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        raw_code = str(row.get("公司代號") or row.get("Code") or "").strip()
+        if not raw_code:
+            continue
+        shares = int(_to_float(row.get("已發行普通股數或TDR原股發行股數")))
+        if shares > 0:
+            out[raw_code] = shares
+    return out
 
 
 def ttm_tw_yield(dividends: list[TwDividend], price: float | None, *, as_of: date | None = None) -> tuple[float | None, float]:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -28,11 +29,14 @@ from etl.sources.tw_market import (
     fetch_tpex_upcoming_dividends,
     fetch_tw_bars_finmind,
     fetch_tw_dividends_finmind,
+    fetch_twse_issued_shares,
     fetch_twse_upcoming_dividends,
+    fetch_twse_valuations,
     ttm_tw_yield,
 )
 from etl.tw_universe import TW_BY_CODE, TW_UNIVERSE, TwInstrumentSeed
 
+logger = logging.getLogger(__name__)
 TAIPEI = ZoneInfo("Asia/Taipei")
 
 
@@ -369,8 +373,9 @@ def refresh_tw_metrics(
     *,
     codes: list[str] | None = None,
     as_of: date | None = None,
+    fetch_valuation: bool = True,
 ) -> int:
-    """Recompute latest price, change_pct, and TTM/FY/LY dividend yields for TW stocks."""
+    """Recompute price, change_pct, yields, and TWSE valuation/market cap for TW stocks."""
     today = as_of or datetime.now(TAIPEI).date()
     query = select(Instrument.code).where(
         Instrument.market == "TW",
@@ -382,6 +387,18 @@ def refresh_tw_metrics(
     target_codes = list(session.scalars(query).all())
     if not target_codes:
         return 0
+
+    valuations = {}
+    shares_map: dict[str, int] = {}
+    if fetch_valuation and any(c.endswith(".TW") for c in target_codes):
+        try:
+            valuations = fetch_twse_valuations()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed to fetch TWSE valuations (keeping existing): %s", exc)
+        try:
+            shares_map = fetch_twse_issued_shares()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed to fetch TWSE issued shares (keeping existing): %s", exc)
 
     existing_metrics = {
         m.code: m
@@ -450,6 +467,16 @@ def refresh_tw_metrics(
         metric.dividend_yield_fy = fy_yield
         metric.dividend_yield_ly = ly_yield
         metric.last_ex_date = last_ex
+        if code.endswith(".TW"):
+            raw_code = code[:-3]
+            if raw_code in valuations:
+                val = valuations[raw_code]
+                metric.pe_ttm = val.pe_ttm
+                metric.pb = val.pb
+            shares = shares_map.get(raw_code)
+            if shares and price > 0:
+                # Stored in hundred millions (亿元), matching A-share market_cap unit.
+                metric.market_cap = round(price * shares / 100_000_000, 2)
         updated += 1
 
     session.commit()
