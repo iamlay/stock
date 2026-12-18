@@ -230,12 +230,20 @@ def test_new_migration_downgrade_upgrade_preserves_legacy_data(pg_engine):
     )
     income_migration = importlib.util.module_from_spec(income_spec)
     income_spec.loader.exec_module(income_migration)
+    multi_market_path = path.with_name("a7b8c9d0e1f2_multi_market_foundation.py")
+    multi_market_spec = importlib.util.spec_from_file_location(
+        "multi_market_foundation_migration", multi_market_path
+    )
+    multi_market_migration = importlib.util.module_from_spec(multi_market_spec)
+    multi_market_spec.loader.exec_module(multi_market_migration)
     with pg_engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        multi_market_migration.downgrade()
         income_migration.downgrade()
         migration.downgrade()
         assert conn.scalar(text("SELECT count(*) FROM stock_dividends")) == 1
         migration.upgrade()
         income_migration.upgrade()
+        multi_market_migration.upgrade()
         assert conn.scalar(text("SELECT count(*) FROM stock_dividends")) == 1
         assert conn.scalar(text("SELECT count(*) FROM dividend_events")) == 0
     with Session(pg_engine) as session:
