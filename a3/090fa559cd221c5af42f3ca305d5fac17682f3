@@ -1,0 +1,76 @@
+.env.example
+  h_523b24c2ba7179 46-49
+.github/workflows/tw-daily.yml
+  h_523b24c2ba7179 1-53
+apps/api/alembic/versions/a7b8c9d0e1f2_multi_market_foundation.py
+  h_523b24c2ba7179 1-82
+apps/api/app/api/v1/dividend_events.py
+  h_523b24c2ba7179 23,203
+apps/api/app/api/v1/etfs.py
+  h_523b24c2ba7179 3,6,21,58-62,160-179,197-200,217-227,237,254,256-260,266-270,276,278-279,286-287,289,291,389-397,406,421,423-427
+apps/api/app/api/v1/market.py
+  h_523b24c2ba7179 5,17,19,88,90,116,125-126,163,168,170,175,180,183-184
+apps/api/app/api/v1/mobile.py
+  h_523b24c2ba7179 15,38,73
+apps/api/app/api/v1/portfolio.py
+  h_523b24c2ba7179 102,141-142,202
+apps/api/app/api/v1/stock_watchlist.py
+  h_523b24c2ba7179 34,228-229,235-236
+apps/api/app/api/v1/stocks.py
+  h_523b24c2ba7179 31,66-69,339-342,373,380-381,405,418,1033-1037
+apps/api/app/api/v1/watchlist_targets.py
+  h_523b24c2ba7179 13,80-81
+apps/api/app/db/models.py
+  h_523b24c2ba7179 42,47-52,96-98,474-476,499-501,638-640
+apps/api/app/services/backtest.py
+  h_523b24c2ba7179 8,12,57,67,81,84-92,99
+apps/api/app/services/markets.py
+  h_523b24c2ba7179 1-150
+apps/api/app/services/portfolio.py
+  h_523b24c2ba7179 23,165,333-340,342-343,376
+apps/api/app/services/portfolio_backfill.py
+  h_523b24c2ba7179 29,83,160,287
+apps/api/app/services/portfolio_income.py
+  h_523b24c2ba7179 33,517,1176-1180
+apps/api/app/services/portfolio_ledger.py
+  h_523b24c2ba7179 25,276,278-284,372
+apps/api/app/services/portfolio_positions.py
+  h_523b24c2ba7179 35-40,283,285-286,293,297,303-304,594,599,601-607,851
+apps/api/app/services/quote_freshness.py
+  h_523b24c2ba7179 7-8,20-21,40-43
+apps/api/app/services/stock_dca_backtest.py
+  h_523b24c2ba7179 23,272
+apps/api/app/settings.py
+  h_523b24c2ba7179 81-82
+apps/api/tests/test_tw_market.py
+  h_523b24c2ba7179 1-272
+docs/TW_UNIVERSE.md
+  h_523b24c2ba7179 1-30
+etl/cli.py
+  h_523b24c2ba7179 59-66,792-830,834-915
+etl/pipeline.py
+  h_523b24c2ba7179 82-83,93-94,114,117-121,170-176,182,192,348,356-360,380
+etl/sources/tw_market.py
+  h_523b24c2ba7179 1-374
+etl/stock_quality.py
+  h_523b24c2ba7179 52
+etl/stocks.py
+  h_523b24c2ba7179 208,211-212,278-280,366-367,688-689,875,878,1021,1024,1098-1099,1225-1226,1394-1396
+etl/tw_phase0.py
+  h_523b24c2ba7179 1-152
+etl/tw_stocks.py
+  h_523b24c2ba7179 1-490
+etl/tw_universe.py
+  h_523b24c2ba7179 1-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a3090fa559cd221c5af42f3ca305d5fac17682f3",
+  "prompts": {},
+  "humans": {
+    "h_523b24c2ba7179": {
+      "author": "Ray <1187074543@qq.com>"
+    }
+  }
+}
